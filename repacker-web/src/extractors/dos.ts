@@ -18,7 +18,6 @@ import type {
   InputFile,
   NormalizedAssetBundle,
 } from '../core/types';
-import { detectUnsupportedPlatform } from './stubs';
 
 // Verified SHA-256 hashes of standard 1984 DOS release payloads
 const KNOWN_DOS_EXE_HASHES = new Set([
@@ -30,15 +29,15 @@ const KNOWN_DOS_SPRITE_HASHES = new Set([
 ]);
 
 // Compact binary structural markers (non-copyrightable numeric tables/headers)
-const ITEM_RANGES_SIG = new Uint8Array([
+export const ITEM_RANGES_SIG = new Uint8Array([
   0, 1, 2, 27, 28, 38, 63, 88, 108, 183, 208, 218, 248, 249, 250, 255,
 ]);
-const QUESTER_INDEX_SIG = new Uint8Array([13, 27, 41, 55, 69]);
-const ROOM0_HEADER_SIG = new Uint8Array([
+export const QUESTER_INDEX_SIG = new Uint8Array([13, 27, 41, 55, 69]);
+export const ROOM0_HEADER_SIG = new Uint8Array([
   0x3f, 0x80, 0xff, 0x80, 0x76, 0x14, 0x05, 0x89,
   0x06, 0x04, 0x15, 0x80, 0x1a, 0x14, 0x89, 0x02,
 ]);
-const ROOM3D_FOOTER_SIG = new Uint8Array([0x00, 0xb6, 0x14, 0x0f, 0x0a, 0x0a, 0x03, 0x07]);
+export const ROOM3D_FOOTER_SIG = new Uint8Array([0x00, 0xb6, 0x14, 0x0f, 0x0a, 0x0a, 0x03, 0x07]);
 
 const DS_BASE = 0x07e20;
 const MIN_IMG_SIZE = 0x10f89;
@@ -168,7 +167,7 @@ async function sha256Hex(data: Uint8Array): Promise<string> {
   return sha256FallbackHex(data);
 }
 
-function findSequence(haystack: Uint8Array, needle: Uint8Array, start = 0): number {
+export function findSequence(haystack: Uint8Array, needle: Uint8Array, start = 0): number {
   const limit = haystack.length - needle.length;
   outer: for (let i = start; i <= limit; i++) {
     for (let j = 0; j < needle.length; j++) {
@@ -179,12 +178,61 @@ function findSequence(haystack: Uint8Array, needle: Uint8Array, start = 0): numb
   return -1;
 }
 
-function matchesAt(haystack: Uint8Array, offset: number, needle: Uint8Array): boolean {
+export function matchesAt(haystack: Uint8Array, offset: number, needle: Uint8Array): boolean {
   if (offset < 0 || offset + needle.length > haystack.length) return false;
   for (let i = 0; i < needle.length; i++) {
     if (haystack[offset + i] !== needle[i]) return false;
   }
   return true;
+}
+
+/**
+ * Convert a 1984 IBM PC Booter 360 KB (9 sectors/track) or 320 KB (8 sectors/track)
+ * raw floppy dump into a reconstructed contiguous DOS image + rooms/sprites bank.
+ */
+function resolvePcBooterFloppy(
+  data: Uint8Array
+): { img: Uint8Array; bank: Uint8Array } | null {
+  let t8: Uint8Array;
+  if (data.length === 368640) {
+    // 80 tracks x 9 sectors x 512 B -> strip unused 9th sector per track (native 8-sector layout)
+    t8 = new Uint8Array(80 * 8 * 512);
+    for (let trk = 0; trk < 80; trk++) {
+      const srcOff = trk * 9 * 512;
+      t8.set(data.subarray(srcOff, srcOff + 8 * 512), trk * 8 * 512);
+    }
+  } else if (data.length === 327680) {
+    t8 = data;
+  } else {
+    return null;
+  }
+
+  const bank = locateRoomsAndSpritesBank(t8);
+  if (!bank) return null;
+
+  // Locate split executable low segment (contains item_ranges at +0x1FE6) and high segment (quester_idx at +0x3290)
+  const itemHit = findSequence(t8, ITEM_RANGES_SIG);
+  const qHit = findSequence(t8, QUESTER_INDEX_SIG);
+  if (itemHit < 0 || qHit < 0) return null;
+
+  const loBase = itemHit - 0x1fe6;
+  const hiBase = qHit - 0x3290;
+  const SPLIT_OFFSET = 0x21b0;
+  const FULL_IMG_LEN = 0x11410;
+
+  if (
+    loBase < 0 ||
+    loBase + SPLIT_OFFSET > t8.length ||
+    hiBase + SPLIT_OFFSET < 0 ||
+    hiBase + FULL_IMG_LEN > t8.length
+  ) {
+    return null;
+  }
+
+  const img = new Uint8Array(FULL_IMG_LEN);
+  img.set(t8.subarray(loBase, loBase + SPLIT_OFFSET), 0);
+  img.set(t8.subarray(hiBase + SPLIT_OFFSET, hiBase + FULL_IMG_LEN), SPLIT_OFFSET);
+  return { img, bank };
 }
 
 /** Locate the DOS executable image base (such that img + 0x1FE6 holds item_ranges). */
@@ -262,6 +310,24 @@ async function resolveDosSources(
     if (file.data.length < 16384) continue;
     const hash = await sha256Hex(file.data);
 
+    // Check raw 360 KB / 320 KB IBM PC Booter floppy image first
+    if (!img && !bank) {
+      const booter = resolvePcBooterFloppy(file.data);
+      if (booter) {
+        return {
+          expanded,
+          sources: {
+            variant: 'pc-booter-floppy-img',
+            confidence: 'signature',
+            img: booter.img,
+            roomsAndSpritesBank: booter.bank,
+            matchedFiles: [file.name],
+            warnings: [],
+          },
+        };
+      }
+    }
+
     if (!img) {
       const candidateImg = locateDosImageSlice(file.data);
       if (candidateImg) {
@@ -333,7 +399,7 @@ function titleWord(w: string): string {
   return w.slice(0, 1).toUpperCase() + w.slice(1).toLowerCase();
 }
 
-function formatTitleCase(s: string): string {
+export function formatTitleCase(s: string): string {
   return s
     .trim()
     .split(/\s+/)
@@ -342,7 +408,7 @@ function formatTitleCase(s: string): string {
     .join(' ');
 }
 
-function formatTraitLine(raw: Uint8Array): string {
+export function formatTraitLine(raw: Uint8Array): string {
   const txt = strFromU8(raw, true).trim();
   return txt
     .split('--')
@@ -352,7 +418,7 @@ function formatTraitLine(raw: Uint8Array): string {
     .join('\u2014');
 }
 
-function formatItemName(raw: Uint8Array): string {
+export function formatItemName(raw: Uint8Array): string {
   let txt = strFromU8(raw, true).trim();
   const upper = txt.toUpperCase();
   for (const prefix of ['A ', 'AN ', 'THE ']) {
@@ -364,7 +430,7 @@ function formatItemName(raw: Uint8Array): string {
   return formatTitleCase(txt);
 }
 
-function splitByByte(buf: Uint8Array, delim: number): Uint8Array[] {
+export function splitByByte(buf: Uint8Array, delim: number): Uint8Array[] {
   const out: Uint8Array[] = [];
   let start = 0;
   for (let i = 0; i < buf.length; i++) {
@@ -527,7 +593,7 @@ export const dosExtractor: GameExtractor = {
       };
     }
 
-    const { sources, partial, expanded } = await resolveDosSources(files);
+    const { sources, partial } = await resolveDosSources(files);
 
     if (sources) {
       return {
@@ -537,12 +603,6 @@ export const dosExtractor: GameExtractor = {
         confidence: sources.confidence,
         matchedFiles: sources.matchedFiles,
       };
-    }
-
-    // Check if user accidentally selected a C64 or Apple II dump (even inside a .zip!)
-    const unsupported = detectUnsupportedPlatform(expanded);
-    if (unsupported) {
-      return unsupported;
     }
 
     if (partial === 'exe-only') {

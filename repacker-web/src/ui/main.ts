@@ -181,8 +181,12 @@ function formatVariantLabel(variant?: string, confidence?: string): string {
     'dos-zip-archive': 'DOS Release (.zip archive)',
     'dos-exe-sprite-dat': 'DOS Release (BTROOT.EXE + SPRITE.DAT)',
     'pc-booter-floppy-img': 'IBM PC Booter Floppy Image',
+    'c64-d64-pair': 'Commodore 64 Release (Side A + Side B .d64)',
+    'c64-zip-archive': 'Commodore 64 Release (.zip archive)',
+    'apple2-dsk-pair': 'Apple II Release (Side 1 + Side 2 .dsk)',
+    'apple2-zip-archive': 'Apple II Release (.zip archive)',
   };
-  const label = (variant && variantMap[variant]) || 'DOS / IBM PC Release';
+  const label = (variant && variantMap[variant]) || 'Below the Root (1984) Release';
   const badge = confidence === 'hash' ? 'SHA-256 Verified' : 'Signature Matched';
   return `${label} — ${badge}`;
 }
@@ -205,6 +209,18 @@ function handleWorkerMessage(msg: WorkerResponse): void {
     } else if (/BTROOT\.EXE is missing/i.test(msg.message)) {
       btnRetry.textContent = 'Add BTROOT.EXE';
       showError(`${msg.message} Your first file is still loaded — tap "Add BTROOT.EXE" to finish.`);
+    } else if (/Side B is missing/i.test(msg.message)) {
+      btnRetry.textContent = 'Add Side B (.d64)';
+      showError(`${msg.message} Side A is still loaded — tap "Add Side B (.d64)" to finish.`);
+    } else if (/Side A is missing/i.test(msg.message)) {
+      btnRetry.textContent = 'Add Side A (.d64)';
+      showError(`${msg.message} Side B is still loaded — tap "Add Side A (.d64)" to finish.`);
+    } else if (/Side 2 is missing/i.test(msg.message)) {
+      btnRetry.textContent = 'Add Side 2 (.dsk)';
+      showError(`${msg.message} Side 1 is still loaded — tap "Add Side 2 (.dsk)" to finish.`);
+    } else if (/Side 1 is missing/i.test(msg.message)) {
+      btnRetry.textContent = 'Add Side 1 (.dsk)';
+      showError(`${msg.message} Side 2 is still loaded — tap "Add Side 1 (.dsk)" to finish.`);
     } else {
       stagedFiles.clear();
       updateStagedBar();

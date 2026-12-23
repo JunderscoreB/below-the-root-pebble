@@ -18,11 +18,12 @@
   <body>
     <main class="container">
       <header class="hero">
-        <div class="eyebrow">PebbleOS Watchapp Repacker • Iteration 1 (DOS)</div>
+        <div class="eyebrow">PebbleOS Watchapp Repacker • DOS, C64 &amp; Apple II</div>
         <h1>Below the Root <span class="year">(1984)</span></h1>
         <p class="subtitle">
-          Package your own DOS copy of <em>Below the Root</em> into a ready-to-sideload
-          <code>.pbw</code> for touch-enabled PebbleOS watches (Pebble Time 2 &amp; Pebble Round 2).
+          Package your own DOS, Commodore 64, or Apple II copy of <em>Below the Root</em> into a
+          ready-to-sideload <code>.pbw</code> for touch-enabled PebbleOS watches (Pebble Time 2
+          &amp; Pebble Round 2).
         </p>
         <div class="privacy-badge" role="status">
           <span class="badge-dot" aria-hidden="true"></span>
@@ -37,12 +38,12 @@
       <section class="card" id="step-1" aria-labelledby="step-1-heading">
         <div class="step-header">
           <span class="step-num">1</span>
-          <h2 id="step-1-heading">Select your DOS copy</h2>
+          <h2 id="step-1-heading">Select your game copy</h2>
         </div>
         <p class="hint">
-          Choose a <code>.zip</code> archive, a PC Booter floppy image (<code>.img</code> /
-          <code>.ima</code>), or select both <code>BTROOT.EXE</code> and <code>SPRITE.DAT</code>
-          together.
+          Choose a <code>.zip</code> archive, a DOS PC Booter floppy (<code>.img</code> /
+          <code>.ima</code>), <code>BTROOT.EXE</code> + <code>SPRITE.DAT</code>, Commodore 64
+          Side A + Side B (<code>.d64</code>), or Apple II Side 1 + Side 2 (<code>.dsk</code>).
         </p>
 
         <label class="dropzone" id="dropzone" for="file-input">
@@ -52,13 +53,14 @@
             multiple
           />
           <span class="dropzone-title">Tap to select game files</span>
-          <span class="dropzone-sub">or drag &amp; drop here (pick .zip/.img, or BTROOT.EXE &amp; SPRITE.DAT one at a time)</span>
+          <span class="dropzone-sub">or drag &amp; drop here (multi-file copies can also be added one file at a time)</span>
         </label>
         <div id="selected-files-bar" class="status-note hidden"></div>
 
         <div class="platform-pills" aria-label="Platform support status">
           <span class="pill pill-ok">DOS / IBM PC: Supported</span>
-          <span class="pill pill-soon">C64 &amp; Apple II: Planned</span>
+          <span class="pill pill-ok">C64 (.d64): Supported</span>
+          <span class="pill pill-ok">Apple II (.dsk): Supported</span>
         </div>
       </section>
 
@@ -70,7 +72,7 @@
         </div>
 
         <div id="extract-idle" class="status-note">
-          Waiting for your DOS game files in Step 1.
+          Waiting for your game files in Step 1.
         </div>
 
         <div id="extract-progress" class="progress-box hidden" aria-live="polite">

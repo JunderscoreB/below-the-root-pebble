@@ -8,9 +8,23 @@ import type { InputFile } from '../src/core/types';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
-const LOCAL_DOS_DIR =
-  process.env.BTR_REF_DIR ||
-  path.resolve(REPO_ROOT, '..', '..', 'below-the-root-private', 'reference', 'BTROOT');
+const LOCAL_REF_ROOT = path.resolve(REPO_ROOT, '..', '..', 'below-the-root-private', 'reference');
+const LOCAL_DOS_DIR = process.env.BTR_REF_DIR || path.join(LOCAL_REF_ROOT, 'BTROOT');
+const LOCAL_DOS_IMG = path.join(LOCAL_REF_ROOT, 'DOS-image', 'disk01.img');
+const LOCAL_C64_A = path.join(LOCAL_REF_ROOT, 'c64', 'Below_the_Root_1984_Windham_Classics_Side_A.d64');
+const LOCAL_C64_B = path.join(LOCAL_REF_ROOT, 'c64', 'Below_the_Root_1984_Windham_Classics_Side_B.d64');
+const LOCAL_A2_S1 = path.join(
+  LOCAL_REF_ROOT,
+  'AppleII',
+  '372_Below_the_Root_Side_1',
+  '372_Below_the_Root_Side_1.dsk'
+);
+const LOCAL_A2_S2 = path.join(
+  LOCAL_REF_ROOT,
+  'AppleII',
+  '373_Below_the_Root_Side_2',
+  '373_Below_the_Root_Side_2.dsk'
+);
 const LOCAL_PACKED_DIR = path.resolve(REPO_ROOT, '..', 'watchapp', 'resources', 'data');
 
 describe('DOS extractor — negative and platform-rejection tests', () => {
@@ -125,5 +139,92 @@ describe('DOS extractor — parity against out-of-git reference files (local onl
     expect(Buffer.from(imgRes.bundle.resources.ROOMS_BIN).equals(Buffer.from(zipRes.bundle.resources.ROOMS_BIN))).toBe(true);
     expect(Buffer.from(imgRes.bundle.resources.WORLD_META_BIN).equals(Buffer.from(zipRes.bundle.resources.WORLD_META_BIN))).toBe(true);
     expect(Buffer.from(imgRes.bundle.resources.MUSIC_BIN).equals(Buffer.from(zipRes.bundle.resources.MUSIC_BIN))).toBe(true);
+  });
+
+  const hasLocalPcBooter = hasLocalFixture && fs.existsSync(LOCAL_DOS_IMG);
+  it.skipIf(!hasLocalPcBooter)('extracts bit-identical resources from real 360KB PC Booter disk01.img', async () => {
+    const dosFiles: InputFile[] = [
+      { name: 'BTROOT.EXE', data: new Uint8Array(fs.readFileSync(path.join(LOCAL_DOS_DIR, 'BTROOT.EXE'))) },
+      { name: 'SPRITE.DAT', data: new Uint8Array(fs.readFileSync(path.join(LOCAL_DOS_DIR, 'SPRITE.DAT'))) },
+    ];
+    const dosRes = await extractGameAssets(dosFiles);
+    const bootRes = await extractGameAssets([
+      { name: 'disk01.img', data: new Uint8Array(fs.readFileSync(LOCAL_DOS_IMG)) },
+    ]);
+
+    expect(bootRes.detected.platform).toBe('dos');
+    expect(bootRes.detected.variant).toBe('pc-booter-floppy-img');
+    for (const key of ['ROOMS_BIN', 'TILESETS_BIN', 'SPRITES_BIN', 'WORLD_META_BIN', 'MUSIC_BIN', 'IMAGE_MENU_ICON']) {
+      expect(
+        Buffer.from(bootRes.bundle.resources[key]).equals(Buffer.from(dosRes.bundle.resources[key])),
+        `PC-Booter ${key} bit-for-bit parity`
+      ).toBe(true);
+    }
+  });
+});
+
+describe('Commodore 64 extractor — parity against out-of-git .d64 pair (local only)', () => {
+  const hasC64 = fs.existsSync(LOCAL_C64_A) && fs.existsSync(LOCAL_C64_B);
+
+  it.skipIf(!hasC64)('reports clear partial-disk error when only Side A is provided', async () => {
+    const sideA: InputFile = { name: 'Side_A.d64', data: new Uint8Array(fs.readFileSync(LOCAL_C64_A)) };
+    const det = await detectGameFormat([sideA]);
+    expect(det.supported).toBe(false);
+    expect(det.platform).toBe('c64');
+    expect(det.reason).toMatch(/Side B is missing/i);
+  });
+
+  it.skipIf(!hasC64)('extracts full C64 game assets (512 rooms, tiles, sprites, 216 strings, 10 SID songs)', async () => {
+    const files: InputFile[] = [
+      { name: 'Side_A.d64', data: new Uint8Array(fs.readFileSync(LOCAL_C64_A)) },
+      { name: 'Side_B.d64', data: new Uint8Array(fs.readFileSync(LOCAL_C64_B)) },
+    ];
+    const { detected, bundle } = await extractGameAssets(files);
+    expect(detected.platform).toBe('c64');
+    expect(detected.variant).toBe('c64-d64-pair');
+    expect(bundle.metadata.roomCount).toBe(512);
+    expect(bundle.metadata.spriteCount).toBe(159);
+    expect(bundle.metadata.stringCount).toBe(216);
+    expect(bundle.metadata.songCount).toBe(10);
+    expect(bundle.resources.ROOMS_BIN.length).toBe(131072);
+    expect(bundle.resources.TILESETS_BIN.length).toBe(4608);
+    expect(bundle.resources.SPRITES_BIN.length).toBe(10176);
+    expect(bundle.resources.MUSIC_BIN.length).toBeGreaterThan(200);
+    expect(Array.from(bundle.resources.IMAGE_MENU_ICON.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+  });
+});
+
+describe('Apple II extractor — parity against out-of-git .dsk pair (local only)', () => {
+  const hasA2 = fs.existsSync(LOCAL_A2_S1) && fs.existsSync(LOCAL_A2_S2);
+
+  it.skipIf(!hasA2)('reports clear partial-disk error when only Side 1 is provided', async () => {
+    const s1: InputFile = { name: 'Side_1.dsk', data: new Uint8Array(fs.readFileSync(LOCAL_A2_S1)) };
+    const det = await detectGameFormat([s1]);
+    expect(det.supported).toBe(false);
+    expect(det.platform).toBe('apple2');
+    expect(det.reason).toMatch(/Side 2 is missing/i);
+  });
+
+  it.skipIf(!hasA2)('extracts full Apple II game assets (512 rooms, tiles, sprites, 216 strings)', async () => {
+    const files: InputFile[] = [
+      { name: 'Side_1.dsk', data: new Uint8Array(fs.readFileSync(LOCAL_A2_S1)) },
+      { name: 'Side_2.dsk', data: new Uint8Array(fs.readFileSync(LOCAL_A2_S2)) },
+    ];
+    const { detected, bundle } = await extractGameAssets(files);
+    expect(detected.platform).toBe('apple2');
+    expect(detected.variant).toBe('apple2-dsk-pair');
+    expect(bundle.metadata.roomCount).toBe(512);
+    expect(bundle.metadata.spriteCount).toBe(159);
+    expect(bundle.metadata.stringCount).toBe(216);
+    expect(bundle.metadata.songCount).toBe(0);
+    expect(bundle.resources.ROOMS_BIN.length).toBe(131072);
+    expect(bundle.resources.TILESETS_BIN.length).toBe(4608);
+    expect(bundle.resources.SPRITES_BIN.length).toBe(10176);
+    expect(bundle.resources.MUSIC_BIN.length).toBe(60);
+    expect(Array.from(bundle.resources.IMAGE_MENU_ICON.subarray(0, 8))).toEqual([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
   });
 });

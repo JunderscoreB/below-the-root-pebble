@@ -21,7 +21,7 @@ export interface ExtractionMetadata {
 }
 
 export interface NormalizedAssetBundle {
-  sourcePlatform: 'dos';
+  sourcePlatform: 'dos' | 'apple2' | 'c64';
   sourceVariant: string;
   /** Keys match logical resource names defined in public/resource_slots.json */
   resources: Record<string, Uint8Array>;
@@ -46,7 +46,7 @@ export interface ResourceSlotsManifest {
 }
 
 export interface GameExtractor {
-  id: 'dos';
+  id: 'dos' | 'apple2' | 'c64';
   detect(files: InputFile[]): Promise<DetectedFormat>;
   extract(
     files: InputFile[],
