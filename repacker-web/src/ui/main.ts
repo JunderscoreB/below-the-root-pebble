@@ -46,8 +46,17 @@ const isInAppWebView =
 let currentPbwBytes: Uint8Array | null = null;
 let currentPbwUrl: string | null = null;
 let currentIconUrl: string | null = null;
-let swRegistration: ServiceWorkerRegistration | null = null;
 const stagedFiles = new Map<string, Uint8Array>();
+
+// Unregister any previously installed download service worker so downloads always stay local
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker
+    .getRegistrations()
+    .then((regs) => {
+      for (const r of regs) void r.unregister();
+    })
+    .catch(() => {});
+}
 
 function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
@@ -80,17 +89,6 @@ async function runRepackPipeline(files: InputFile[]): Promise<void> {
       message: (err as Error).message || 'Unexpected error while repacking files.',
     });
   }
-}
-
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  navigator.serviceWorker
-    .register('./sw.js')
-    .then((reg) => {
-      swRegistration = reg;
-    })
-    .catch(() => {
-      // Service worker optional; falls back cleanly to data:/blob: download
-    });
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -340,52 +338,12 @@ dropzone.addEventListener('drop', (ev) => {
   }
 });
 
-async function stagePbwInServiceWorker(bytes: Uint8Array): Promise<boolean> {
-  if (!('serviceWorker' in navigator) || !window.isSecureContext) return false;
-  let sw = navigator.serviceWorker.controller || swRegistration?.active || null;
-  if (!sw) {
-    try {
-      const ready = await Promise.race([
-        navigator.serviceWorker.ready,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
-      ]);
-      sw = ready?.active || null;
-    } catch {
-      sw = null;
-    }
-  }
-  if (!sw) return false;
-  return new Promise<boolean>((resolve) => {
-    const ch = new MessageChannel();
-    const timer = setTimeout(() => resolve(false), 1000);
-    ch.port1.onmessage = () => {
-      clearTimeout(timer);
-      resolve(true);
-    };
-    const copy = bytes.slice().buffer;
-    sw.postMessage({ type: 'stage-pbw', filename: OUTPUT_FILENAME, buffer: copy }, [copy, ch.port2]);
-  });
-}
-
-btnDownload.addEventListener('click', async () => {
+btnDownload.addEventListener('click', () => {
   if (!currentPbwBytes) return;
 
-  // 1. Universal HTTPS path (GitHub Pages): local Service Worker serves a real HTTP
-  //    response with Content-Disposition: attachment; filename="below-the-root-pebble.pbw"
-  //    so Chrome, DuckDuckGo, Firefox, Edge, and Safari all preserve the .pbw filename.
-  if (await stagePbwInServiceWorker(currentPbwBytes)) {
-    const a = document.createElement('a');
-    a.href = `./download/${OUTPUT_FILENAME}`;
-    a.download = OUTPUT_FILENAME;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return;
-  }
-
-  // 2. Non-HTTPS fallback:
-  //    - Native Android Chrome preserves .pbw via data: URI
-  //    - DuckDuckGo / WebView browsers turn data: URIs into base64 filenames, so use blob:
+  // Native Android Chrome preserves the exact .pbw extension via data: URI,
+  // whereas Firefox, Safari, Desktop, and WebView-based browsers (e.g. DuckDuckGo)
+  // handle blob: URLs cleanly without turning base64 into a filename.
   const ua = navigator.userAgent || '';
   const isNativeAndroidChrome =
     /Android/i.test(ua) &&
