@@ -2980,8 +2980,10 @@ static void update_player(void) {
         p->sprite_frame = (p->facing < 0) ? 0 : 3;
         audio_play_sfx(SFX_LAND_SOFT);
         return;
-      } else if (p->motion == PSTATE_JUMPING && p->jump_arc_frames <= 6 && hit_feet && !hit_step) {
-        // Exact BTROOT.EXE 0x105A: descending half of jump lifts & lands cleanly onto 1-tile stair edge!
+      } else if (p->motion == PSTATE_JUMPING &&
+                 p->jump_arc_frames <= (uint8_t)(6 + p->jump_hang_frames) &&
+                 hit_feet && !hit_step) {
+        // Exact BTROOT.EXE 0x0FBA / 0x105A: peak hang & descent of jump land cleanly onto stairs!
         p->px_y = (int16_t)(feet_row * 8);
         bool auto_run = p->jumped_forward && (p->auto_walk_dir != 0);
         p->vy = 0;
@@ -3075,8 +3077,10 @@ static void update_player(void) {
       p->y_sub -= dy * 4;
     }
 
-    if (dy > 0 || (dy == 0 && p->motion != PSTATE_JUMPING)) {
-      // Exact BTROOT.EXE 0x0FBA (descent landing): jumping & gliding land ONLY on solid tiles
+    bool in_peak_hang = (p->motion == PSTATE_JUMPING &&
+                         p->jump_arc_frames <= (uint8_t)(6 + p->jump_hang_frames));
+    if (dy > 0 || (dy == 0 && (p->motion != PSTATE_JUMPING || in_peak_hang))) {
+      // Exact BTROOT.EXE 0x0FBA (peak & descent landing): jumping & gliding land ONLY on solid tiles
       bool solid_only = (p->motion == PSTATE_JUMPING || p->shuba_deployed);
       for (int step = 0; step <= dy; step++) {
         if (step > 0) {
@@ -3092,12 +3096,12 @@ static void update_player(void) {
           return;
         }
         // Zero-tunneling floor/stair landing check:
-        // Catch BOTH exact tile tops (px_y % 8 == 0) AND any slight horizontal entry
-        // into a 1-tile stair/grass block (px_y % 8 <= 6 when tile above is open)!
+        // Catch BOTH exact tile tops (px_y % 8 == 0) AND any horizontal entry
+        // into a 1-tile stair/grass block when the tile directly above is open!
         int cur_row = p->px_y / 8;
         int sub_y = p->px_y & 7;
         bool on_top = (sub_y == 0) && has_landing_at(p->px_x, p->px_y, solid_only);
-        bool caught_edge = (sub_y > 0 && sub_y <= 6) &&
+        bool caught_edge = (sub_y > 0) &&
                            has_landing_at(p->px_x, cur_row * 8, solid_only) &&
                            !has_solid_floor_at(p->px_x, (cur_row - 1) * 8, false);
         // Also match BTROOT.EXE 0x13D4: if Shuba-gliding and tile directly AT feet row is solid, lift & land!
