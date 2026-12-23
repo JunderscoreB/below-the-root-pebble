@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none';"
+    />
+    <meta
+      name="description"
+      content="100% client-side Bring-Your-Own-Assets .pbw repacker for Below the Root (1984) on touch-enabled PebbleOS smartwatches."
+    />
+    <title>Below the Root (1984) — PebbleOS .pbw Repacker</title>
+    <link rel="stylesheet" href="./src/ui/style.css" />
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero">
+        <div class="eyebrow">PebbleOS Watchapp Repacker • Iteration 1 (DOS)</div>
+        <h1>Below the Root <span class="year">(1984)</span></h1>
+        <p class="subtitle">
+          Package your own DOS copy of <em>Below the Root</em> into a ready-to-sideload
+          <code>.pbw</code> for touch-enabled PebbleOS watches (Pebble Time 2 &amp; Pebble Round 2).
+        </p>
+        <div class="privacy-badge" role="status">
+          <span class="badge-dot" aria-hidden="true"></span>
+          <span>
+            <strong>100% Local in Your Browser</strong> — your game files never leave this device
+            (network calls blocked via <code>connect-src 'none'</code>).
+          </span>
+        </div>
+      </header>
+
+      <!-- STEP 1 -->
+      <section class="card" id="step-1" aria-labelledby="step-1-heading">
+        <div class="step-header">
+          <span class="step-num">1</span>
+          <h2 id="step-1-heading">Select your DOS copy</h2>
+        </div>
+        <p class="hint">
+          Choose a <code>.zip</code> archive, a PC Booter floppy image (<code>.img</code> /
+          <code>.ima</code>), or select both <code>BTROOT.EXE</code> and <code>SPRITE.DAT</code>
+          together.
+        </p>
+
+        <label class="dropzone" id="dropzone" for="file-input">
+          <input
+            id="file-input"
+            type="file"
+            multiple
+          />
+          <span class="dropzone-title">Tap to select game files</span>
+          <span class="dropzone-sub">or drag &amp; drop here (pick .zip/.img, or BTROOT.EXE &amp; SPRITE.DAT one at a time)</span>
+        </label>
+        <div id="selected-files-bar" class="status-note hidden"></div>
+
+        <div class="platform-pills" aria-label="Platform support status">
+          <span class="pill pill-ok">DOS / IBM PC: Supported</span>
+          <span class="pill pill-soon">C64 &amp; Apple II: Planned</span>
+        </div>
+      </section>
+
+      <!-- STEP 2 -->
+      <section class="card card-muted" id="step-2" aria-labelledby="step-2-heading">
+        <div class="step-header">
+          <span class="step-num">2</span>
+          <h2 id="step-2-heading">Verify &amp; Extract</h2>
+        </div>
+
+        <div id="extract-idle" class="status-note">
+          Waiting for your DOS game files in Step 1.
+        </div>
+
+        <div id="extract-progress" class="progress-box hidden" aria-live="polite">
+          <div class="spinner" aria-hidden="true"></div>
+          <span id="extract-progress-text">Analyzing files...</span>
+        </div>
+
+        <div id="extract-error" class="alert alert-error hidden" role="alert">
+          <strong id="extract-error-title">Could not extract game assets</strong>
+          <p id="extract-error-msg"></p>
+          <button type="button" class="btn btn-secondary" id="btn-retry">
+            Choose Different Files
+          </button>
+        </div>
+
+        <div id="extract-success" class="hidden">
+          <div class="verified-row">
+            <div class="icon-preview-box">
+              <img id="icon-preview" alt="Extracted watch menu icon" width="50" height="50" />
+            </div>
+            <div class="verified-meta">
+              <div class="verified-title" id="detected-label">DOS Release Verified</div>
+              <div class="verified-sub" id="detected-files"></div>
+            </div>
+          </div>
+
+          <dl class="stats-grid">
+            <div class="stat">
+              <dt>Rooms</dt>
+              <dd id="stat-rooms">—</dd>
+            </div>
+            <div class="stat">
+              <dt>Sprites</dt>
+              <dd id="stat-sprites">—</dd>
+            </div>
+            <div class="stat">
+              <dt>Strings</dt>
+              <dd id="stat-strings">—</dd>
+            </div>
+            <div class="stat">
+              <dt>Songs</dt>
+              <dd id="stat-songs">—</dd>
+            </div>
+          </dl>
+
+          <div id="extract-warnings" class="alert alert-warn hidden"></div>
+        </div>
+      </section>
+
+      <!-- STEP 3 -->
+      <section class="card card-muted" id="step-3" aria-labelledby="step-3-heading">
+        <div class="step-header">
+          <span class="step-num">3</span>
+          <h2 id="step-3-heading">Build &amp; Download <code>.pbw</code></h2>
+        </div>
+
+        <div id="build-idle" class="status-note">
+          Complete Step 2 to generate your watchapp bundle.
+        </div>
+
+        <div id="build-ready" class="hidden">
+          <div class="crc-summary" id="crc-summary"></div>
+          <div id="webview-notice" class="alert alert-warn hidden">
+            <strong>In-App Browser Detected:</strong> The Pebble app's built-in browser verifies
+            your files but cannot save <code>.pbw</code> downloads to your phone. Copy this page's
+            link and open it in <strong>Chrome</strong> (Android) or <strong>Safari</strong> (iOS)
+            to download <code>below-the-root-pebble.pbw</code>.
+            <div style="margin-top: 0.65rem">
+              <button type="button" class="btn btn-secondary" id="btn-copy-page-url">
+                Copy Link for Chrome / Safari
+              </button>
+            </div>
+          </div>
+          <div class="actions-row">
+            <button type="button" class="btn btn-primary" id="btn-download">
+              Download below-the-root-pebble.pbw
+            </button>
+            <button type="button" class="btn btn-primary hidden" id="btn-share">
+              Share Directly to Pebble
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-reset">
+              Start Over
+            </button>
+          </div>
+          <p class="ext-tip">
+            <strong>Tip:</strong> Some privacy/WebView browsers (like DuckDuckGo on Android) save
+            client-side downloads as <code>.bin</code> or <code>.zip</code>. If that happens,
+            simply rename the file to <code>below-the-root-pebble.pbw</code>—or use Chrome,
+            Firefox, or Safari.
+          </p>
+        </div>
+      </section>
+
+      <!-- STEP 4 -->
+      <section class="card" id="step-4" aria-labelledby="step-4-heading">
+        <div class="step-header">
+          <span class="step-num">4</span>
+          <h2 id="step-4-heading">Install on Your Pebble</h2>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Sideloading instructions by platform">
+          <button type="button" class="tab" role="tab" data-os="android" aria-selected="false">
+            Android
+          </button>
+          <button type="button" class="tab" role="tab" data-os="ios" aria-selected="false">
+            iOS
+          </button>
+          <button type="button" class="tab" role="tab" data-os="desktop" aria-selected="false">
+            Desktop / CLI
+          </button>
+        </div>
+
+        <div class="tab-panel" id="panel-android" role="tabpanel">
+          <ol class="steps-list">
+            <li>Open Chrome <strong>Downloads</strong> or your Android file manager.</li>
+            <li>
+              Tap <code>below-the-root-pebble.pbw</code> and choose <strong>Open with Pebble</strong>
+              to install it on your watch.
+            </li>
+            <li>
+              If your file manager refuses to hand <code>.pbw</code> files to the Pebble app,
+              install <strong>Sideload Helper by Rebble</strong> and open the file through it.
+            </li>
+          </ol>
+        </div>
+
+        <div class="tab-panel hidden" id="panel-ios" role="tabpanel">
+          <ol class="steps-list">
+            <li>Make sure the <strong>Core Devices Pebble</strong> app is installed and up to date.</li>
+            <li>Save <code>below-the-root-pebble.pbw</code> to the iOS <strong>Files</strong> app.</li>
+            <li>
+              Open it in <strong>Files</strong>, tap the <strong>Share</strong> icon, and select the
+              <strong>Pebble</strong> app (AirDrop or Mail attachment also works).
+            </li>
+            <li>
+              Sideloaded apps appear tagged <code>(sideloaded)</code> in the Pebble app and will not
+              auto-update from the app store.
+            </li>
+          </ol>
+        </div>
+
+        <div class="tab-panel hidden" id="panel-desktop" role="tabpanel">
+          <ol class="steps-list">
+            <li>
+              Transfer <code>below-the-root-pebble.pbw</code> to your phone, or install directly
+              using the Pebble SDK CLI with Developer Connection enabled:
+            </li>
+          </ol>
+          <pre class="code-block">pebble install --phone &lt;PHONE_IP&gt; below-the-root-pebble.pbw
+pebble install --emulator emery below-the-root-pebble.pbw</pre>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>
+          <strong>Unofficial, non-commercial fan tool.</strong> Not affiliated with, sponsored by,
+          or endorsed by any rights holder. Zero copyrighted 1984 assets are hosted here.
+        </p>
+        <p>
+          <strong>Original Creators:</strong> <em>Green-Sky</em> novel trilogy by
+          <strong>Zilpha Keatley Snyder</strong>. <em>Below the Root</em> (1984) designed &amp;
+          developed by <strong>Dale Disharoon</strong>, programmers <strong>Jim Graham</strong>,
+          <strong>Leonard Lebow</strong>, and <strong>Vince Mills</strong>, and artist
+          <strong>Bill Groetzinger</strong>; originally published by
+          <strong>Windham Classics</strong> (Spinnaker Software).
+        </p>
+        <p class="footer-links">
+          Original repacker code released under the <strong>MIT License</strong> (© 2026
+          JunderscoreB). Rights-holder inquiries: please open an issue on the project's GitHub
+          repository.
+        </p>
+      </footer>
+    </main>
+
+    <script type="module" src="./src/ui/main.ts"></script>
+  </body>
+</html>

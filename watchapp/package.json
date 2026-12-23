@@ -1,0 +1,60 @@
+{
+  "name": "below-the-root",
+  "author": "J_B",
+  "version": "0.9.0",
+  "description": "Below the Root (1984) native port for PebbleOS",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Below the Root",
+    "uuid": "0c4a4772-8d99-43e7-9319-38f4323a286d",
+    "sdkVersion": "3",
+    "manifestVersion": 2,
+    "targetPlatforms": [
+      "emery",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": {},
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        },
+        {
+          "type": "raw",
+          "name": "ROOMS_BIN",
+          "file": "data/rooms.bin"
+        },
+        {
+          "type": "raw",
+          "name": "TILESETS_BIN",
+          "file": "data/tilesets.bin"
+        },
+        {
+          "type": "raw",
+          "name": "SPRITES_BIN",
+          "file": "data/sprites.bin"
+        },
+        {
+          "type": "raw",
+          "name": "WORLD_META_BIN",
+          "file": "data/world_meta.bin"
+        },
+        {
+          "type": "raw",
+          "name": "MUSIC_BIN",
+          "file": "data/music.bin"
+        }
+      ]
+    }
+  }
+}

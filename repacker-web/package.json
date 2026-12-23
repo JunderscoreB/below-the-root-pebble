@@ -1,0 +1,28 @@
+{
+  "name": "below-the-root-repacker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "100% client-side BYOA .pbw repacker for Below the Root (1984) on PebbleOS",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "repack": "tsx src/cli/repack.ts",
+    "sync-template": "node scripts/sync-template.mjs",
+    "hygiene": "node scripts/check-hygiene.mjs"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8"
+  }
+}

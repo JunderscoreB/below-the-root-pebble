@@ -1,0 +1,408 @@
+#include "renderer.h"
+#include "world_data.h"
+#include <stdio.h>
+#include <string.h>
+
+// True 16-color C64 palette mapped to crisp native Pebble 64-color ARGB8 values
+static const uint8_t s_c64_to_pebble[16] = {
+  GColorBlackARGB8,              // 0: Black
+  GColorWhiteARGB8,              // 1: White
+  GColorDarkCandyAppleRedARGB8,  // 2: Red
+  GColorCyanARGB8,               // 3: Cyan
+  GColorPurpleARGB8,             // 4: Purple
+  GColorIslamicGreenARGB8,       // 5: Green (leaves/foliage)
+  GColorCobaltBlueARGB8,         // 6: Blue
+  GColorYellowARGB8,             // 7: Yellow
+  GColorChromeYellowARGB8,       // 8: Orange
+  GColorWindsorTanARGB8,         // 9: Brown (tree trunks/branches)
+  GColorSunsetOrangeARGB8,       // 10: Light Red
+  GColorDarkGrayARGB8,           // 11: Dark Grey (underground rock)
+  GColorLightGrayARGB8,          // 12: Grey
+  GColorBrightGreenARGB8,        // 13: Light Green (vines/ladders)
+  GColorPictonBlueARGB8,         // 14: Light Blue
+  GColorWhiteARGB8,              // 15: Light Grey / Highlight
+};
+
+static inline uint8_t resolve_tile_color_ov(const GameContext *gc, const uint8_t *ov, uint8_t tid) {
+  uint8_t c;
+  if (tid >= 0x52 && tid <= 0x58) {
+    c = ov[1];
+  } else if (tid >= 0x59 && tid <= 0x72) {
+    c = ov[2];
+  } else if (tid >= 0x73 && tid <= 0x76) {
+    c = ov[3];
+  } else if (tid >= 0x77 && tid <= 0xB3 && ov[0] != 0) {
+    c = ov[0];
+  } else {
+    c = gc->tile_colors[tid];
+  }
+  return s_c64_to_pebble[c & 0x0F];
+}
+
+// Blit a 64-byte BTROOT sprite (24x42px: 2 halves x 21 rows x 3 nibbles, 2px horizontal scale)
+static void blit_sprite_24x42(GBitmap *fb, const uint8_t *spr64, int16_t screen_x,
+                              int16_t view_y, uint8_t fg_argb, bool flip_x) {
+  for (int half = 0; half < 2; half++) {
+    int base_n = half * 64;
+    for (int row = 0; row < 21; row++) {
+      int vy = view_y + half * 21 + row;
+      if (vy < 0 || vy >= VIEWPORT_H) continue;
+      GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)(VIEWPORT_Y + vy));
+      for (int col = 0; col < 3; col++) {
+        int nidx = base_n + row * 3 + col;
+        uint8_t byte_val = spr64[nidx >> 1];
+        uint8_t nib = (nidx & 1) ? (byte_val & 0x0F) : ((byte_val >> 4) & 0x0F);
+        if (nib == 0) continue;
+        for (int bit = 0; bit < 4; bit++) {
+          if (nib & (8 >> bit)) {
+            int local_x = (col * 4 + bit) * 2;
+            int sx = flip_x ? (screen_x + 22 - local_x) : (screen_x + local_x);
+            if (sx >= info.min_x && sx <= info.max_x && sx >= 0 && sx < VIEWPORT_W) {
+              info.data[sx] = fg_argb;
+            }
+            if (sx + 1 >= info.min_x && sx + 1 <= info.max_x && sx + 1 >= 0 && sx + 1 < VIEWPORT_W) {
+              info.data[sx + 1] = fg_argb;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
+  GBitmap *fb = graphics_capture_frame_buffer(ctx);
+  if (!fb) return;
+
+  const RoomState *rm = &gc->room;
+  int16_t cam_x = gc->cam_x;
+  int16_t cam_y = (gc->smooth_scroll && gc->mode != MODE_TITLE) ? gc->cam_y : 0;
+
+  bool multi_room = gc->smooth_scroll && gc->mode != MODE_TITLE &&
+                    (cam_x < 0 || cam_x > MAX_CAM_X || cam_y != 0);
+
+  if (!multi_room) {
+    if (cam_x < 0) cam_x = 0;
+    if (cam_x > MAX_CAM_X) cam_x = MAX_CAM_X;
+    cam_y = 0;
+  }
+
+  uint8_t bg_argb = (gc->mode == MODE_RESTING) ? GColorOxfordBlueARGB8 : GColorBlackARGB8;
+
+  if (!multi_room) {
+    int first_col = cam_x >> 3;
+    int last_col = (cam_x + VIEWPORT_W - 1) >> 3;
+    if (last_col >= ROOM_COLS) last_col = ROOM_COLS - 1;
+
+    for (int vy = 0; vy < VIEWPORT_H; vy++) {
+      GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)(VIEWPORT_Y + vy));
+      if (info.max_x < info.min_x) continue;
+      memset(info.data + info.min_x, bg_argb, (size_t)(info.max_x - info.min_x + 1));
+
+      if (rm->is_dark) continue;
+
+      int tile_row = vy >> 3;
+      int sub_y = vy & 7;
+      const uint8_t *row_tiles = &rm->tilemap[tile_row * ROOM_COLS];
+
+      for (int col = first_col; col <= last_col; col++) {
+        uint8_t tid = row_tiles[col];
+        if (tid == 0) continue;
+        uint8_t bits = gc->tile_bitmaps[(uint16_t)tid * 8 + sub_y];
+        if (bits == 0) continue;
+        uint8_t fg = resolve_tile_color_ov(gc, rm->color_overrides, tid);
+        int base_sx = col * 8 - cam_x;
+        for (int bit = 0; bit < 8; bit++) {
+          if (bits & (0x80 >> bit)) {
+            int sx = base_sx + bit;
+            if (sx >= info.min_x && sx <= info.max_x && sx >= 0 && sx < VIEWPORT_W) {
+              info.data[sx] = fg;
+            }
+          }
+        }
+      }
+    }
+  } else {
+    // Seamless 2x2 smooth-scroll renderer across active room + cached adjacent rooms!
+    int min_c, max_c, min_r, max_r;
+    bool wrap_x;
+    world_get_scroll_bounds(gc, &min_c, &max_c, &min_r, &max_r, &wrap_x);
+    int cur_c = (int)(rm->room_id % WORLD_COLS);
+    int cur_r = (int)(rm->room_id / WORLD_COLS);
+
+    // Pre-resolve the 3x3 grid of pointers (dc in -1..1, dr in -1..1) once per frame
+    const uint8_t *grid_tm[3][3];
+    const uint8_t *grid_ov[3][3];
+    bool grid_dark[3][3];
+    for (int dr = -1; dr <= 1; dr++) {
+      for (int dc = -1; dc <= 1; dc++) {
+        if (dc == 0 && dr == 0) {
+          grid_tm[1][1] = rm->tilemap;
+          grid_ov[1][1] = rm->color_overrides;
+          grid_dark[1][1] = rm->is_dark;
+          continue;
+        }
+        int tr = cur_r + dr;
+        int tc = cur_c + dc;
+        bool ok = (tr >= min_r && tr <= max_r);
+        if (wrap_x) tc = (tc + WORLD_COLS) % WORLD_COLS;
+        else if (tc < min_c || tc > max_c) ok = false;
+        const SmoothRoomSlot *sl = ok ? world_find_smooth_slot(gc, (uint16_t)(tr * WORLD_COLS + tc)) : NULL;
+        grid_tm[dr + 1][dc + 1] = sl ? sl->tilemap : NULL;
+        grid_ov[dr + 1][dc + 1] = sl ? sl->color_overrides : NULL;
+        grid_dark[dr + 1][dc + 1] = sl ? sl->is_dark : true;
+      }
+    }
+
+    int first_wcol = (cam_x >= 0) ? (cam_x >> 3) : -(((-cam_x) + 7) >> 3);
+    int last_wcol = ((cam_x + VIEWPORT_W - 1) >= 0)
+                    ? ((cam_x + VIEWPORT_W - 1) >> 3)
+                    : -(((-(cam_x + VIEWPORT_W - 1)) + 7) >> 3);
+
+    for (int vy = 0; vy < VIEWPORT_H; vy++) {
+      GBitmapDataRowInfo info = gbitmap_get_data_row_info(fb, (uint16_t)(VIEWPORT_Y + vy));
+      if (info.max_x < info.min_x) continue;
+      memset(info.data + info.min_x, bg_argb, (size_t)(info.max_x - info.min_x + 1));
+
+      int wy = cam_y + vy;
+      int dr = (wy < 0) ? -1 : ((wy >= ROOM_PX_H) ? 1 : 0);
+      int local_y = wy - dr * ROOM_PX_H;
+      if (local_y < 0 || local_y >= ROOM_PX_H) continue;
+      int tile_row = local_y >> 3;
+      int sub_y = local_y & 7;
+
+      for (int wcol = first_wcol; wcol <= last_wcol; wcol++) {
+        int dc = (wcol < 0) ? -1 : ((wcol >= ROOM_COLS) ? 1 : 0);
+        int local_col = wcol - dc * ROOM_COLS;
+        if (local_col < 0 || local_col >= ROOM_COLS) continue;
+
+        if (grid_dark[dr + 1][dc + 1]) continue;
+        const uint8_t *tm = grid_tm[dr + 1][dc + 1];
+        if (!tm) continue;
+
+        uint8_t tid = tm[tile_row * ROOM_COLS + local_col];
+        if (tid == 0) continue;
+        uint8_t bits = gc->tile_bitmaps[(uint16_t)tid * 8 + sub_y];
+        if (bits == 0) continue;
+        uint8_t fg = resolve_tile_color_ov(gc, grid_ov[dr + 1][dc + 1], tid);
+        int base_sx = wcol * 8 - cam_x;
+        for (int bit = 0; bit < 8; bit++) {
+          if (bits & (0x80 >> bit)) {
+            int sx = base_sx + bit;
+            if (sx >= info.min_x && sx <= info.max_x && sx >= 0 && sx < VIEWPORT_W) {
+              info.data[sx] = fg;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // On Title Screen, show only the authentic 1984 title art (no sprites)
+  if (gc->mode != MODE_TITLE) {
+    if (!rm->is_dark && rm->npc.active) {
+      int16_t npc_sx = rm->npc.px_x - cam_x - 12;
+      int16_t npc_vy = rm->npc.px_y - cam_y - 42;
+      uint8_t f = rm->npc.anim_frame;
+      if (f >= NPC_FRAMES) f = 0;
+      // Verified from sprites.png: all built-in NPC sprites in DS:0x68e7 face LEFT by default!
+      // Mirror horizontally when facing/walking RIGHT (facing > 0) so NPCs never walk backwards!
+      bool npc_flip = (rm->npc.facing > 0);
+      blit_sprite_24x42(fb, &rm->npc.frames[f * SPRITE_SIZE], npc_sx, npc_vy,
+                        GColorCyanARGB8, npc_flip);
+    }
+
+    uint8_t pframe = gc->player.sprite_frame;
+    if (pframe >= QUESTER_FRAMES) pframe = 0;
+    int16_t ply_sx = gc->player.px_x - cam_x - 12;
+    int16_t ply_vy = gc->player.px_y - cam_y - 42;
+    // Keep player sprite consistent white even when Shuba is deployed
+    blit_sprite_24x42(fb, &gc->quester_sprites[pframe * SPRITE_SIZE], ply_sx, ply_vy,
+                      GColorWhiteARGB8, false);
+  }
+
+  graphics_release_frame_buffer(ctx, fb);
+}
+
+static void draw_stat_bar(GContext *ctx, int x, int y, int w, int h,
+                          uint8_t val, uint8_t max_val, GColor fill_color) {
+  graphics_context_set_fill_color(ctx, GColorDarkGray);
+  graphics_fill_rect(ctx, GRect(x, y, w, h), 1, GCornersAll);
+  if (max_val > 0 && val > 0) {
+    int fill_w = (int)val * w / (int)max_val;
+    if (fill_w > w) fill_w = w;
+    if (fill_w < 2) fill_w = 2;
+    graphics_context_set_fill_color(ctx, fill_color);
+    graphics_fill_rect(ctx, GRect(x, y, fill_w, h), 1, GCornersAll);
+  }
+}
+
+static void render_hud(const GameContext *gc, GContext *ctx) {
+  graphics_context_set_fill_color(ctx, GColorOxfordBlue);
+  graphics_fill_rect(ctx, GRect(0, HUD_Y, SCREEN_W, HUD_H), 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, GColorCobaltBlue);
+  graphics_draw_line(ctx, GPoint(0, HUD_H - 1), GPoint(SCREEN_W - 1, HUD_H - 1));
+
+  if (gc->mode == MODE_TITLE || gc->mode == MODE_DEMO) {
+    graphics_context_set_text_color(ctx, (gc->mode == MODE_DEMO) ? GColorYellow : GColorBrightGreen);
+    GRect title_r = PBL_IF_ROUND_ELSE(GRect(40, 22, SCREEN_W - 80, 20), GRect(0, 1, SCREEN_W, 18));
+    const char *hdr = (gc->mode == MODE_DEMO)
+                      ? (gc->is_sample_quest ? "SAMPLE QUEST - Tap" : "DEMO - Tap to Play")
+                      : "BELOW THE ROOT v0.9b";
+    graphics_draw_text(ctx, hdr,
+                       fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       title_r, GTextOverflowModeTrailingEllipsis,
+                       GTextAlignmentCenter, NULL);
+    return;
+  }
+
+  char hud_buf[28];
+  const char *tag = "EXPLORE";
+  if (gc->mode == MODE_EXAMINING) {
+    tag = "EXAMINE";
+  } else if (gc->mode == MODE_KINIPORT_BODY) {
+    tag = "KINIPORT";
+  } else if (gc->mode == MODE_RESTING) {
+    tag = "RESTING";
+  } else if (gc->player.motion == PSTATE_HURT) {
+    tag = "OUCH!";
+  } else if (gc->player.shuba_deployed) {
+    tag = "SHUBA";
+  } else if (gc->player.motion == PSTATE_CLIMBING) {
+    if (gc->player.climb_dir < 0) tag = "CLIMB ^";
+    else if (gc->player.climb_dir > 0) tag = "CLIMB v";
+    else tag = "CLIMB";
+  } else if (gc->cam_manual && gc->mode == MODE_PLAYING) {
+    tag = "LOOK";
+  } else if (gc->debug_noclip) {
+    tag = "NOCLIP";
+  } else if (gc->player.auto_walk_dir < 0) {
+    tag = gc->player.is_running ? "<< RUN" : "< WALK";
+  } else if (gc->player.auto_walk_dir > 0) {
+    tag = gc->player.is_running ? "RUN >>" : "WALK >";
+  } else if (gc->stats.lamp_fuel > 0) {
+    tag = "LAMP ON";
+  }
+
+  snprintf(hud_buf, sizeof(hud_buf), "D%u %s", (unsigned)gc->stats.current_day, tag);
+  graphics_context_set_text_color(ctx, GColorWhite);
+
+#if defined(PBL_ROUND)
+  // Gabbro (260x260 round): centered status label in upper cap + 4 centered stat bars below
+  graphics_draw_text(ctx, hud_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(64, 12, SCREEN_W - 128, 18), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+  // 4 symmetric stat bars (32px wide, 6px tall, 4px gaps = 140px centered at x=60..200, y=35)
+  draw_stat_bar(ctx,  60, 35, 32, 6, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
+  draw_stat_bar(ctx,  96, 35, 32, 6, gc->stats.rest, gc->stats.rest_max, GColorYellow);
+  draw_stat_bar(ctx, 132, 35, 32, 6, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
+  draw_stat_bar(ctx, 168, 35, 32, 6, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
+#else
+  // Emery (200x228 rect): symmetric left/right stat bars framing centered HUD text
+  draw_stat_bar(ctx, 4, 4, 34, 5, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
+  draw_stat_bar(ctx, 4, 11, 34, 5, gc->stats.rest, gc->stats.rest_max, GColorYellow);
+  draw_stat_bar(ctx, SCREEN_W - 38, 4, 34, 5, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
+  draw_stat_bar(ctx, SCREEN_W - 38, 11, 34, 5, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
+  graphics_draw_text(ctx, hud_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                     GRect(40, 1, SCREEN_W - 80, 18), GTextOverflowModeTrailingEllipsis,
+                     GTextAlignmentCenter, NULL);
+#endif
+}
+
+static void render_overlays(const GameContext *gc, GContext *ctx) {
+  int cx_mid = SCREEN_W / 2;
+  int cy_mid = VIEWPORT_Y + (VIEWPORT_H / 2);
+
+  if (gc->mode != MODE_TITLE && gc->mode != MODE_DEMO) {
+    // Camera pan thumb indicator (clamped cleanly to track; shows room scroll position)
+    int bar_x = cx_mid - 30;
+    int16_t cx_clamped = gc->cam_x;
+    if (cx_clamped < 0) cx_clamped = 0;
+    if (cx_clamped > MAX_CAM_X) cx_clamped = MAX_CAM_X;
+    int thumb_x = (MAX_CAM_X > 0) ? ((cx_clamped * 40) / MAX_CAM_X) : 0;
+    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    graphics_fill_rect(ctx, GRect(bar_x, VIEWPORT_Y + 2, 60, gc->cam_manual ? 3 : 2), 0, GCornerNone);
+    graphics_context_set_fill_color(ctx, gc->cam_manual ? GColorYellow : GColorLightGray);
+    graphics_fill_rect(ctx, GRect(bar_x + thumb_x, VIEWPORT_Y + 2, 20, gc->cam_manual ? 3 : 2), 0, GCornerNone);
+
+    // Subtle edge zone ticks (Top=Jump, Bottom=Crouch, L/R=Walk/Run) during gameplay
+    if (gc->mode == MODE_PLAYING) {
+      graphics_context_set_stroke_color(ctx, GColorDarkGray);
+      // Top ^
+      graphics_draw_line(ctx, GPoint(cx_mid - 4, VIEWPORT_Y + 9), GPoint(cx_mid, VIEWPORT_Y + 5));
+      graphics_draw_line(ctx, GPoint(cx_mid, VIEWPORT_Y + 5), GPoint(cx_mid + 4, VIEWPORT_Y + 9));
+      // Bottom v
+      graphics_draw_line(ctx, GPoint(cx_mid - 4, VIEWPORT_Y + VIEWPORT_H - 9), GPoint(cx_mid, VIEWPORT_Y + VIEWPORT_H - 5));
+      graphics_draw_line(ctx, GPoint(cx_mid, VIEWPORT_Y + VIEWPORT_H - 5), GPoint(cx_mid + 4, VIEWPORT_Y + VIEWPORT_H - 9));
+      // Left <
+      graphics_draw_line(ctx, GPoint(6, cy_mid - 4), GPoint(2, cy_mid));
+      graphics_draw_line(ctx, GPoint(2, cy_mid), GPoint(6, cy_mid + 4));
+      // Right >
+      graphics_draw_line(ctx, GPoint(VIEWPORT_W - 7, cy_mid - 4), GPoint(VIEWPORT_W - 3, cy_mid));
+      graphics_draw_line(ctx, GPoint(VIEWPORT_W - 3, cy_mid), GPoint(VIEWPORT_W - 7, cy_mid + 4));
+    }
+
+    if (gc->room.is_dark) {
+      graphics_context_set_text_color(ctx, GColorYellow);
+      graphics_draw_text(ctx, "PITCH DARK!\nHold SEL or Menu\nto light Honeylamp",
+                         fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(24, VIEWPORT_Y + 34, VIEWPORT_W - 48, 64),
+                         GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    }
+  }
+
+  if (gc->mode == MODE_EXAMINING || gc->mode == MODE_KINIPORT_BODY) {
+    graphics_context_set_stroke_color(ctx, (gc->mode == MODE_KINIPORT_BODY) ? GColorCyan : GColorYellow);
+#if defined(PBL_ROUND)
+    graphics_draw_line(ctx, GPoint(0, VIEWPORT_Y), GPoint(SCREEN_W - 1, VIEWPORT_Y));
+    graphics_draw_line(ctx, GPoint(0, VIEWPORT_Y + VIEWPORT_H - 1), GPoint(SCREEN_W - 1, VIEWPORT_Y + VIEWPORT_H - 1));
+#else
+    graphics_draw_rect(ctx, GRect(0, VIEWPORT_Y, VIEWPORT_W, VIEWPORT_H));
+#endif
+    int cx = gc->examine_x;
+    int cy = VIEWPORT_Y + gc->examine_y;
+    graphics_draw_circle(ctx, GPoint(cx, cy), 8);
+    graphics_draw_line(ctx, GPoint(cx - 12, cy), GPoint(cx - 4, cy));
+    graphics_draw_line(ctx, GPoint(cx + 4, cy), GPoint(cx + 12, cy));
+    graphics_draw_line(ctx, GPoint(cx, cy - 12), GPoint(cx, cy - 4));
+    graphics_draw_line(ctx, GPoint(cx, cy + 4), GPoint(cx, cy + 12));
+  } else if (gc->mode == MODE_RESTING) {
+    graphics_context_set_stroke_color(ctx, GColorCyan);
+#if defined(PBL_ROUND)
+    graphics_draw_line(ctx, GPoint(0, VIEWPORT_Y), GPoint(SCREEN_W - 1, VIEWPORT_Y));
+    graphics_draw_line(ctx, GPoint(0, VIEWPORT_Y + VIEWPORT_H - 1), GPoint(SCREEN_W - 1, VIEWPORT_Y + VIEWPORT_H - 1));
+#else
+    graphics_draw_rect(ctx, GRect(0, VIEWPORT_Y, VIEWPORT_W, VIEWPORT_H));
+#endif
+  }
+
+  // Bottom console background, divider, and multi-page indicator
+  graphics_context_set_fill_color(ctx, GColorBlack);
+  graphics_fill_rect(ctx, GRect(0, CONSOLE_Y, SCREEN_W, CONSOLE_H), 0, GCornerNone);
+  graphics_context_set_stroke_color(ctx, (gc->console_page_count > 1) ? GColorBrightGreen : GColorIslamicGreen);
+  graphics_draw_line(ctx, GPoint(0, CONSOLE_Y), GPoint(SCREEN_W - 1, CONSOLE_Y));
+
+  if (gc->console_page_count > 1) {
+    char pbuf[16];
+    graphics_context_set_text_color(ctx, GColorBrightGreen);
+#if defined(PBL_ROUND)
+    snprintf(pbuf, sizeof(pbuf), "%u/%u >",
+             (unsigned)(gc->console_page + 1), (unsigned)gc->console_page_count);
+    graphics_draw_text(ctx, pbuf, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(0, CONSOLE_Y + CONSOLE_H - 16, SCREEN_W, 16),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+#else
+    snprintf(pbuf, sizeof(pbuf), "%u/%u  Tap >",
+             (unsigned)(gc->console_page + 1), (unsigned)gc->console_page_count);
+    graphics_draw_text(ctx, pbuf, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(4, CONSOLE_Y + CONSOLE_H - 16, SCREEN_W - 8, 16),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
+#endif
+  }
+}
+
+void renderer_draw_frame(const GameContext *gc, GContext *ctx) {
+  render_viewport_fb(gc, ctx);
+  render_hud(gc, ctx);
+  render_overlays(gc, ctx);
+}

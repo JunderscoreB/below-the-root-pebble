@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "appUuid": "0c4a4772-8d99-43e7-9319-38f4323a286d",
+  "appVersion": "0.9.0",
+  "platforms": [
+    "emery",
+    "gabbro"
+  ],
+  "slots": [
+    {
+      "name": "IMAGE_MENU_ICON",
+      "fileId": 1,
+      "type": "bitmap",
+      "required": true,
+      "minBytes": 32
+    },
+    {
+      "name": "ROOMS_BIN",
+      "fileId": 2,
+      "type": "raw",
+      "required": true,
+      "exactBytes": 131072
+    },
+    {
+      "name": "TILESETS_BIN",
+      "fileId": 3,
+      "type": "raw",
+      "required": true,
+      "exactBytes": 4608
+    },
+    {
+      "name": "SPRITES_BIN",
+      "fileId": 4,
+      "type": "raw",
+      "required": true,
+      "exactBytes": 10176
+    },
+    {
+      "name": "WORLD_META_BIN",
+      "fileId": 5,
+      "type": "raw",
+      "required": true,
+      "minBytes": 1024
+    },
+    {
+      "name": "MUSIC_BIN",
+      "fileId": 6,
+      "type": "raw",
+      "required": true,
+      "minBytes": 60
+    }
+  ]
+}

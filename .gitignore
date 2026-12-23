@@ -1,0 +1,66 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+.lock-waf*
+*.tsbuildinfo
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# STRICT HYGIENE: Never commit original game dumps, ROMs, disk images, or saves
+*.img
+*.ima
+*.IMG
+*.IMA
+*.exe
+*.EXE
+*.com
+*.COM
+*.dat
+*.DAT
+*.sav
+*.SAV
+*.d64
+*.D64
+*.g64
+*.G64
+*.t64
+*.T64
+*.prg
+*.PRG
+*.dsk
+*.DSK
+*.do
+*.DO
+*.po
+*.PO
+*.nib
+*.NIB
+*.woz
+*.WOZ
+*.zip
+*.ZIP
+
+# STRICT HYGIENE: Never commit extracted game binaries, ripped sprites/PNGs, or dialogue dumps
+*.bin
+*.pbpack
+*.resball
+watchapp/resources/
+extracted/
+fixtures/
+reference/
+ripped/
+dialogue/
+rooms/
+
+# STRICT HYGIENE: Block user-generated .pbw outputs, allow ONLY the asset-free template
+*.pbw
+!repacker-web/public/template.pbw

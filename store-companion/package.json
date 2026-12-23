@@ -1,0 +1,42 @@
+{
+  "name": "below-the-root-repacker",
+  "author": "J_B",
+  "version": "1.0.0",
+  "description": "App Store companion for Below the Root (1984) on PebbleOS — directs you to the 100% client-side browser repacker to build a sideloadable .pbw from your own DOS copy",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Below the Root Repacker",
+    "uuid": "7b3e9c14-5f2a-4d88-a61e-29c4b08e1f53",
+    "sdkVersion": "3",
+    "manifestVersion": 2,
+    "capabilities": [
+      "configurable"
+    ],
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "emery",
+      "gabbro"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": {
+      "RepackStatus": 10000,
+      "RepackSizeKb": 10001
+    },
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}
