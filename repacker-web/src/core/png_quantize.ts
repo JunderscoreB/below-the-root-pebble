@@ -108,35 +108,62 @@ export function encodePebbleMonoIconPng(
 
 /**
  * Render the authentic 25x25 Shuba gliding silhouette menu icon directly from the
- * user's extracted `sprites.bin` (quester 0, frame 23 = Shuba glide right, 16x21 2-bit
- * packed sprite rows scaled cleanly into 25x25).
+ * user's extracted `sprites.bin` (Quester 0, frame 7 = Shuba gliding right, using
+ * the exact BTROOT 64-byte nibble-packed 24x42 sprite format scaled cleanly into 25x25).
  */
 export function renderShubaMenuIconPng(spritesBin: Uint8Array): Uint8Array {
-  // sprites.bin layout: 34 NPC frames + 5 questers * 25 frames, each 64 bytes (21 rows * 3 bytes + 1)
-  // Quester 0 (Neric), frame 22/23: Shuba gliding frame (index 34 + 22 = 56 or 34 + 23 = 57)
+  // sprites.bin layout: 34 NPC frames + 5 questers * 25 frames, each 64 bytes
+  // (2 halves x 21 rows x 3 nibbles = 12 horizontal bits expanded 2x -> 24x42px).
+  // Quester 0, frame 7 (index 34 + 7 = 41) is the authentic Shuba gliding sprite.
   const SPRITE_SIZE = 64;
-  const frameIndex = 34 + 23; // Shuba glide frame
+  const frameIndex = 34 + 7;
   const base = frameIndex * SPRITE_SIZE;
 
   if (base + SPRITE_SIZE > spritesBin.length) {
     return renderPlaceholderMenuIconPng();
   }
 
-  const mask = new Uint8Array(25 * 25);
-  // Each sprite is 12 CGA pixels wide (3 bytes/row, 4 pixels/byte, 2bpp) x 21 rows tall.
-  // Scale 2x horizontally (24px wide) and center in 25x25 (offset x=0, y=2).
-  for (let sy = 0; sy < 21; sy++) {
-    const dy = sy + 2;
-    for (let bx = 0; bx < 3; bx++) {
-      const byteVal = spritesBin[base + sy * 3 + bx];
-      for (let p = 0; p < 4; p++) {
-        const px2 = (byteVal >>> (6 - p * 2)) & 0x03;
-        if (px2 !== 0) {
-          const sx = bx * 4 + p;
-          const dx = sx * 2;
-          if (dx < 25) mask[dy * 25 + dx] = 1;
-          if (dx + 1 < 25) mask[dy * 25 + dx + 1] = 1;
+  // Decode full 24x42 1-bit sprite grid (matching watchapp/src/c/renderer.c blit_sprite_24x42)
+  const srcW = 24;
+  const srcH = 42;
+  const grid = new Uint8Array(srcW * srcH);
+  let minY = srcH;
+  let maxY = -1;
+
+  for (let half = 0; half < 2; half++) {
+    const baseN = half * 64;
+    for (let row = 0; row < 21; row++) {
+      const sy = half * 21 + row;
+      for (let col = 0; col < 3; col++) {
+        const nidx = baseN + row * 3 + col;
+        const byteVal = spritesBin[base + (nidx >>> 1)];
+        const nib = (nidx & 1) !== 0 ? (byteVal & 0x0f) : ((byteVal >>> 4) & 0x0f);
+        if (nib === 0) continue;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+        for (let bit = 0; bit < 4; bit++) {
+          if ((nib & (8 >>> bit)) !== 0) {
+            const sx = (col * 4 + bit) * 2;
+            grid[sy * srcW + sx] = 1;
+            grid[sy * srcW + sx + 1] = 1;
+          }
         }
+      }
+    }
+  }
+
+  if (maxY < minY) {
+    return renderPlaceholderMenuIconPng();
+  }
+
+  // Fit active vertical span [minY..maxY] cleanly into 25x25
+  const activeH = maxY - minY + 1;
+  const mask = new Uint8Array(25 * 25);
+  for (let dy = 0; dy < 25; dy++) {
+    const sy = minY + Math.floor((dy * activeH) / 25);
+    for (let dx = 0; dx < 24; dx++) {
+      if (grid[sy * srcW + dx] !== 0) {
+        mask[dy * 25 + dx] = 1;
       }
     }
   }

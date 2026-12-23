@@ -36,7 +36,7 @@ module.exports = [
   '<ol>',
   '<li>Paste the link into <strong>Chrome</strong> (Android) or <strong>Safari</strong> (iOS).</li>',
   '<li>Select your DOS copy (<code>.zip</code>, <code>.img</code>, or <code>BTROOT.EXE</code> + <code>SPRITE.DAT</code>).</li>',
-  '<li>Download <code>below-the-root-pebble.pbw</code> and open it with the <strong>Pebble</strong> app to install <strong>Below the Root</strong>.</li>',
+  '<li>Download <code>below-the-root-pebble.pbw</code> (if your browser saves it as <code>.bin</code>, rename the extension to <code>.pbw</code> in your Files app) and open it with the <strong>Pebble</strong> app to install <strong>Below the Root</strong>.</li>',
   '<li>Once the game is on your watch, you can safely <strong>delete Below the Root Repacker</strong>.</li>',
   '</ol>',
   '</section>',

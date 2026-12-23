@@ -155,12 +155,14 @@
               Start Over
             </button>
           </div>
-          <p class="ext-tip">
-            <strong>Tip:</strong> Some privacy/WebView browsers (like DuckDuckGo on Android) save
-            client-side downloads as <code>.bin</code> or <code>.zip</code>. If that happens,
-            simply rename the file to <code>below-the-root-pebble.pbw</code>—or use Chrome,
-            Firefox, or Safari.
-          </p>
+          <div class="alert alert-warn" style="margin-top: 0.75rem">
+            <strong>Downloaded as <code>.bin</code> or <code>.zip</code>?</strong> Some browsers
+            (such as DuckDuckGo on Android) automatically rename <code>.pbw</code> downloads to
+            <code>.bin</code>. The file is still valid—open your phone's <strong>Files</strong> app,
+            long-press the downloaded file, choose <strong>Rename</strong>, and change the ending to
+            <code>.pbw</code> (e.g. <code>below-the-root-pebble.pbw</code>) before opening it with
+            the Pebble app.
+          </div>
         </div>
       </section>
 
@@ -185,7 +187,13 @@
 
         <div class="tab-panel" id="panel-android" role="tabpanel">
           <ol class="steps-list">
-            <li>Open Chrome <strong>Downloads</strong> or your Android file manager.</li>
+            <li>Open Chrome <strong>Downloads</strong> or your Android <strong>Files</strong> app.</li>
+            <li>
+              <strong>If your browser saved it as a <code>.bin</code> file</strong> (common in
+              DuckDuckGo), long-press the file in <strong>Files</strong>, tap <strong>Rename</strong>,
+              and change the extension from <code>.bin</code> to <code>.pbw</code>
+              (<code>below-the-root-pebble.pbw</code>).
+            </li>
             <li>
               Tap <code>below-the-root-pebble.pbw</code> and choose <strong>Open with Pebble</strong>
               to install it on your watch.
