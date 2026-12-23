@@ -195,8 +195,8 @@ static void get_cam_limits(int16_t *out_min_x, int16_t *out_max_x,
     *out_min_x = (int16_t)((min_c - cur_c) * ROOM_PX_W);
     *out_max_x = (int16_t)((max_c - cur_c) * ROOM_PX_W + MAX_CAM_X);
   }
-  *out_min_y = (int16_t)((min_r - cur_r) * ROOM_PX_H);
-  *out_max_y = (int16_t)((max_r - cur_r) * ROOM_PX_H);
+  *out_min_y = (int16_t)((min_r - cur_r) * ROOM_SCROLL_H);
+  *out_max_y = (int16_t)((max_r - cur_r) * ROOM_SCROLL_H);
 }
 
 static int16_t clamp_cam_val(int16_t x) {
@@ -267,17 +267,33 @@ static void update_camera(void) {
   } else if (s_gc->mode == MODE_PLAYING || (s_gc->mode == MODE_DEMO && s_demo_stage > 0)) {
     int16_t desired_x = clamp_cam_val((int16_t)(s_gc->player.px_x - (VIEWPORT_W / 2)));
     int16_t diff_x = (int16_t)(desired_x - s_gc->cam_x);
-    if (diff_x > 12) s_gc->cam_x = (int16_t)(s_gc->cam_x + 12);
-    else if (diff_x < -12) s_gc->cam_x = (int16_t)(s_gc->cam_x - 12);
-    else s_gc->cam_x = desired_x;
+    if (s_gc->smooth_scroll) {
+      // Smooth damped horizontal tracking (no abrupt jumps on room seams or turns)
+      if (diff_x != 0) {
+        int16_t step_x = (int16_t)(diff_x / 3);
+        if (step_x == 0) step_x = (diff_x > 0) ? 1 : -1;
+        if (step_x > 6) step_x = 6;
+        if (step_x < -6) step_x = -6;
+        s_gc->cam_x = (int16_t)(s_gc->cam_x + step_x);
+      }
+    } else {
+      if (diff_x > 12) s_gc->cam_x = (int16_t)(s_gc->cam_x + 12);
+      else if (diff_x < -12) s_gc->cam_x = (int16_t)(s_gc->cam_x - 12);
+      else s_gc->cam_x = desired_x;
+    }
     s_gc->cam_target_x = s_gc->cam_x;
 
     if (s_gc->smooth_scroll) {
+      // Smooth damped vertical tracking (glides cleanly over 8px discrete stair steps!)
       int16_t desired_y = clamp_cam_y_val((int16_t)(s_gc->player.px_y - 21 - (VIEWPORT_H / 2)));
       int16_t diff_y = (int16_t)(desired_y - s_gc->cam_y);
-      if (diff_y > 10) s_gc->cam_y = (int16_t)(s_gc->cam_y + 10);
-      else if (diff_y < -10) s_gc->cam_y = (int16_t)(s_gc->cam_y - 10);
-      else s_gc->cam_y = desired_y;
+      if (diff_y != 0) {
+        int16_t step_y = (int16_t)(diff_y / 4);
+        if (step_y == 0) step_y = (diff_y > 0) ? 1 : -1;
+        if (step_y > 5) step_y = 5;
+        if (step_y < -5) step_y = -5;
+        s_gc->cam_y = (int16_t)(s_gc->cam_y + step_y);
+      }
       s_gc->cam_target_y = s_gc->cam_y;
     } else {
       s_gc->cam_y = 0;
@@ -521,14 +537,17 @@ static void describe_current_room(void) {
   set_console(buf);
 }
 
-static void enter_room(uint16_t room_id, bool is_interior, int px_x, int px_y, bool reset_fall) {
+static void enter_room_ex(uint16_t room_id, bool is_interior, int px_x, int px_y,
+                          bool reset_fall, bool recenter_cam) {
   world_load_room(s_gc, room_id, is_interior);
   s_gc->player.px_x = (int16_t)px_x;
   s_gc->player.px_y = (int16_t)px_y;
   if (reset_fall) {
     s_gc->player.fall_accum_px = 0;
   }
-  center_camera_on_player();
+  if (recenter_cam) {
+    center_camera_on_player();
+  }
 
   if (s_gc->mode == MODE_DEMO) {
     return;
@@ -545,6 +564,10 @@ static void enter_room(uint16_t room_id, bool is_interior, int px_x, int px_y, b
     audio_play_random_motif();
   }
   describe_current_room();
+}
+
+static void enter_room(uint16_t room_id, bool is_interior, int px_x, int px_y, bool reset_fall) {
+  enter_room_ex(room_id, is_interior, px_x, px_y, reset_fall, true);
 }
 
 static bool check_water_hazard(void) {
@@ -1176,7 +1199,7 @@ static void kiniport_body_to_point(int16_t vx, int16_t vy) {
   }
 
   int local_x = world_x - dc * ROOM_PX_W;
-  int local_y = world_y - dr * ROOM_PX_H;
+  int local_y = world_y - dr * ROOM_SCROLL_H;
   if (local_x < 8) local_x = 8;
   if (local_x > ROOM_PX_W - 8) local_x = ROOM_PX_W - 8;
   if (local_y < 16) local_y = 16;
@@ -1237,9 +1260,10 @@ static void kiniport_body_to_point(int16_t vx, int16_t vy) {
   if (target_room != s_gc->room.room_id) {
     int16_t prev_cx = s_gc->cam_x;
     int16_t prev_cy = s_gc->cam_y;
-    enter_room(target_room, s_gc->room.is_interior, local_x, local_y, true);
+    world_cache_current_room(s_gc);
+    enter_room_ex(target_room, s_gc->room.is_interior, local_x, local_y, true, false);
     s_gc->cam_x = clamp_cam_val((int16_t)(prev_cx - dc * ROOM_PX_W));
-    s_gc->cam_y = clamp_cam_y_val((int16_t)(prev_cy - dr * ROOM_PX_H));
+    s_gc->cam_y = clamp_cam_y_val((int16_t)(prev_cy - dr * ROOM_SCROLL_H));
     s_gc->cam_target_x = s_gc->cam_x;
     s_gc->cam_target_y = s_gc->cam_y;
     world_sync_smooth_cache(s_gc);
@@ -2472,18 +2496,23 @@ static void snap_to_connecting_stair(int px_x) {
   }
 }
 
-static void try_horizontal_room_transition(int dir) {
+static void try_horizontal_room_transition(int dir, int next_x_world) {
   // Authentic BTROOT.EXE: ALL rooms (exterior, multi-room interiors like 0x04A->0x04B,
   // 0x0BE->0x0BF, Vine Palace, Temple, and the entire Underground 0x180..0x1FF) share the 32x16 grid!
   uint16_t row = s_gc->room.room_id / WORLD_COLS;
   uint16_t col = s_gc->room.room_id % WORLD_COLS;
   uint16_t next_col = (uint16_t)((col + WORLD_COLS + dir) % WORLD_COLS);
   uint16_t next_room = (uint16_t)(row * WORLD_COLS + next_col);
-  int new_x = (dir > 0) ? 4 : (ROOM_PX_W - 4);
+  int new_x = next_x_world - dir * ROOM_PX_W;
+  if (new_x < 0) new_x = 0;
+  if (new_x >= ROOM_PX_W) new_x = ROOM_PX_W - 1;
   int16_t prev_cx = s_gc->cam_x;
   int16_t prev_cy = s_gc->cam_y;
   bool keep_smooth = s_gc->smooth_scroll && !s_gc->cam_manual;
-  enter_room(next_room, s_gc->room.is_interior, new_x, s_gc->player.px_y, false);
+  if (keep_smooth) {
+    world_cache_current_room(s_gc);
+  }
+  enter_room_ex(next_room, s_gc->room.is_interior, new_x, s_gc->player.px_y, false, !keep_smooth);
   snap_to_connecting_stair(new_x);
   if (keep_smooth) {
     s_gc->cam_x = clamp_cam_val((int16_t)(prev_cx - dir * ROOM_PX_W));
@@ -2503,14 +2532,22 @@ static void try_vertical_room_transition(int dir) {
   }
   uint16_t col = s_gc->room.room_id % WORLD_COLS;
   uint16_t next_room = (uint16_t)(row * WORLD_COLS + col);
-  // Exact BTROOT.EXE vertical seam alignment:
-  // Going DOWN spawns at r00/r01 (y=0 if r00 solid, else y=8) so we NEVER spawn underneath r00/r01 stairs!
-  // Going UP spawns at r19 top (y=152) so we stand cleanly on r19 stairs!
-  int new_y = (dir > 0) ? 8 : (ROOM_PX_H - 8);
+  // Exact 19-row (152px) vertical seam alignment matching BTROOT.EXE's shared border row (row 19 == row 0):
+  int new_y = (int)s_gc->player.px_y - dir * ROOM_SCROLL_H;
+  if (dir > 0) {
+    if (new_y < 0) new_y = 0;
+    if (new_y > 16) new_y = 8;
+  } else {
+    if (new_y > ROOM_PX_H - 1) new_y = ROOM_PX_H - 8;
+    if (new_y < ROOM_PX_H - 24) new_y = ROOM_PX_H - 8;
+  }
   int16_t prev_cx = s_gc->cam_x;
   int16_t prev_cy = s_gc->cam_y;
   bool keep_smooth = s_gc->smooth_scroll && !s_gc->cam_manual;
-  enter_room(next_room, s_gc->room.is_interior, s_gc->player.px_x, new_y, false);
+  if (keep_smooth) {
+    world_cache_current_room(s_gc);
+  }
+  enter_room_ex(next_room, s_gc->room.is_interior, s_gc->player.px_x, new_y, false, !keep_smooth);
   // Only snap to y=0 for solid floors (NOT climbable ladders, so climbing down never bounces back up!)
   if (dir > 0 && s_gc->player.motion != PSTATE_CLIMBING &&
       has_solid_floor_at(s_gc->player.px_x, 0, false)) {
@@ -2520,7 +2557,7 @@ static void try_vertical_room_transition(int dir) {
   if (keep_smooth) {
     s_gc->cam_x = clamp_cam_val(prev_cx);
     s_gc->cam_target_x = s_gc->cam_x;
-    s_gc->cam_y = clamp_cam_y_val((int16_t)(prev_cy - dir * ROOM_PX_H));
+    s_gc->cam_y = clamp_cam_y_val((int16_t)(prev_cy - dir * ROOM_SCROLL_H));
     s_gc->cam_target_y = s_gc->cam_y;
     world_sync_smooth_cache(s_gc);
   }
@@ -2745,10 +2782,12 @@ static void update_player(void) {
         p->sprite_frame = 8;
       }
       if (p->climb_dir < 0 && next_y < 8) {
+        p->px_y = (int16_t)next_y;
         try_vertical_room_transition(-1);
         return;
       }
       if (p->climb_dir > 0 && next_y >= ROOM_PX_H) {
+        p->px_y = (int16_t)next_y;
         try_vertical_room_transition(1);
         return;
       }
@@ -2828,12 +2867,12 @@ static void update_player(void) {
     }
     int next_x = p->px_x + move_dir * speed;
 
-    if (next_x < 4) {
+    if (next_x < 0) {
       // Jumping, walking, or gliding past col 0 transitions cleanly into room to the left!
-      try_horizontal_room_transition(-1);
+      try_horizontal_room_transition(-1, next_x);
       return;
-    } else if (next_x > ROOM_PX_W - 4) {
-      try_horizontal_room_transition(1);
+    } else if (next_x >= ROOM_PX_W) {
+      try_horizontal_room_transition(1, next_x);
       return;
     }
 

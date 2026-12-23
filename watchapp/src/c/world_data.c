@@ -355,6 +355,33 @@ const SmoothRoomSlot *world_find_smooth_slot(const GameContext *gc, uint16_t roo
   return NULL;
 }
 
+void world_cache_current_room(GameContext *gc) {
+  if (!gc->smooth_scroll || gc->mode == MODE_TITLE) return;
+  uint16_t rid = gc->room.room_id;
+  int dst = -1;
+  for (int i = 0; i < 4; i++) {
+    if (gc->smooth_cache[i].valid && gc->smooth_cache[i].room_id == rid) {
+      dst = i;
+      break;
+    }
+  }
+  if (dst < 0) {
+    for (int i = 0; i < 4; i++) {
+      if (!gc->smooth_cache[i].valid) { dst = i; break; }
+    }
+  }
+  if (dst < 0) {
+    dst = gc->smooth_cache_next & 3;
+    gc->smooth_cache_next = (uint8_t)((gc->smooth_cache_next + 1) & 3);
+  }
+  SmoothRoomSlot *slot = &gc->smooth_cache[dst];
+  slot->room_id = rid;
+  slot->valid = true;
+  slot->is_dark = gc->room.is_dark;
+  memcpy(slot->tilemap, gc->room.tilemap, ROOM_TILES);
+  memcpy(slot->color_overrides, gc->room.color_overrides, 4);
+}
+
 static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_ids[3], int keep_cnt) {
   if (world_find_smooth_slot(gc, room_id)) return;
 
@@ -672,7 +699,7 @@ int16_t world_find_visible_object(const GameContext *gc) {
         uint16_t r = (uint16_t)gc->obj_room_lo[oid] | (uint16_t)((b3 & 0x80) << 1);
         if (r != rid) continue;
         int ox = (int)gc->obj_x[oid] * 8 + 8 + dc * ROOM_PX_W;
-        int oy = (int)(b3 & 0x1F) * 8 + 4 + dr * ROOM_PX_H;
+        int oy = (int)(b3 & 0x1F) * 8 + 4 + dr * ROOM_SCROLL_H;
         int sx = ox - gc->cam_x;
         int sy = oy - gc->cam_y;
         if (sx < 0 || sx >= VIEWPORT_W || sy < 0 || sy >= VIEWPORT_H) continue;

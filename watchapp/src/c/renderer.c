@@ -166,7 +166,7 @@ static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
 
       int wy = cam_y + vy;
       int dr = (wy < 0) ? -1 : ((wy >= ROOM_PX_H) ? 1 : 0);
-      int local_y = wy - dr * ROOM_PX_H;
+      int local_y = wy - dr * ROOM_SCROLL_H;
       if (local_y < 0 || local_y >= ROOM_PX_H) continue;
       int tile_row = local_y >> 3;
       int sub_y = local_y & 7;
