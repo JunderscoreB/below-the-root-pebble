@@ -35,8 +35,8 @@
 #define ROOM_TILES        (ROOM_COLS * ROOM_ROWS)
 #define ROOM_PX_W         (ROOM_COLS * 8)
 #define ROOM_PX_H         (ROOM_ROWS * 8)
-// Authentic 1984 BTROOT vertical seam overlap: row 19 of upper room == row 0 of lower room (19-row stride)
-#define ROOM_SCROLL_H     ((ROOM_ROWS - 1) * 8)
+// True 20-row (160px) vertical stride across all 40x20 rooms (keeps row 0 & row 19 intact when scrolling)
+#define ROOM_SCROLL_H     ROOM_PX_H
 #define MAX_CAM_X         (ROOM_PX_W - VIEWPORT_W)  // 120px on emery, 60px on gabbro
 
 #define WORLD_COLS        32

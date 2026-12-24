@@ -2659,13 +2659,13 @@ static void try_vertical_room_transition(int dir) {
   }
   uint16_t col = s_gc->room.room_id % WORLD_COLS;
   uint16_t next_room = (uint16_t)(row * WORLD_COLS + col);
-  // Exact 19-row (152px) vertical seam alignment matching BTROOT.EXE's shared border row (row 19 == row 0):
+  // Exact 20-row (160px) vertical stride matching every 40x20 screen
   int new_y = (int)s_gc->player.px_y - dir * ROOM_SCROLL_H;
   if (dir > 0) {
     if (new_y < 0) new_y = 0;
     if (new_y > 16) new_y = 8;
   } else {
-    if (new_y > ROOM_PX_H - 1) new_y = ROOM_PX_H - 8;
+    if (new_y > ROOM_PX_H - 1) new_y = ROOM_PX_H - 2;
     if (new_y < ROOM_PX_H - 24) new_y = ROOM_PX_H - 8;
   }
   int16_t prev_cx = s_gc->cam_x;
@@ -2675,6 +2675,16 @@ static void try_vertical_room_transition(int dir) {
     world_cache_current_room(s_gc);
   }
   enter_room_ex(next_room, s_gc->room.is_interior, s_gc->player.px_x, new_y, false, !keep_smooth);
+  // If a ladder/vine ends right under a solid floor on row 19 of the upper room (e.g. 0x020 -> 0x000),
+  // step off onto row 19 instead of falling under it
+  if (dir < 0 && s_gc->player.motion == PSTATE_CLIMBING &&
+      !is_on_climbable(s_gc->player.px_x, ROOM_PX_H - 4, NULL) &&
+      has_solid_floor_at(s_gc->player.px_x, ROOM_PX_H - 8, false)) {
+    s_gc->player.px_y = ROOM_PX_H - 8;
+    s_gc->player.climb_dir = 0;
+    s_gc->player.motion = PSTATE_IDLE;
+    s_gc->player.sprite_frame = (s_gc->player.facing < 0) ? 0 : 3;
+  }
   // Only snap to y=0 for solid floors (NOT climbable ladders, so climbing down never bounces back up!)
   if (dir > 0 && s_gc->player.motion != PSTATE_CLIMBING &&
       has_solid_floor_at(s_gc->player.px_x, 0, false)) {
@@ -2936,7 +2946,7 @@ static void update_player(void) {
       } else if (p->sprite_frame != 8 && p->sprite_frame != 9) {
         p->sprite_frame = 8;
       }
-      if (p->climb_dir < 0 && next_y < 8) {
+      if (p->climb_dir < 0 && next_y < 0) {
         p->px_y = (int16_t)next_y;
         try_vertical_room_transition(-1);
         return;
@@ -3336,7 +3346,7 @@ static void update_player(void) {
     } else if (dy < 0) {
       for (int step = 0; step < -dy; step++) {
         p->px_y--;
-        if (p->px_y < 8) {
+        if (p->px_y < 0) {
           try_vertical_room_transition(-1);
           return;
         }
