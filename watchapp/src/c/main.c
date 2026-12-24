@@ -1935,10 +1935,13 @@ static void start_player_jump(bool forward) {
 }
 
 // Authentic BTROOT.EXE 0x0F3E..0x0F53 Shuba deploy rules:
-// Must carry Shuba, be pure falling >= 2 tiles (16px), and NOT tumbling from a mid-air wall bonk!
+// Must carry Shuba, NOT tumbling from a mid-air wall bonk, and either:
+//  - pure falling >= 2 tiles (16px), OR
+//  - descending / reversing mid-jump (cancels remaining jump arc into Shuba glide!)
 static void try_deploy_shuba(int8_t dir_override) {
   PlayerState *p = &s_gc->player;
-  if (p->motion != PSTATE_FALLING || p->shuba_deployed) return;
+  bool from_jump = (p->motion == PSTATE_JUMPING);
+  if ((p->motion != PSTATE_FALLING && !from_jump) || p->shuba_deployed) return;
   if (!player_carries_item(ITEM_SHUBA)) {
     audio_play_sfx(SFX_ERROR);
     set_console("You don't have a Shuba!");
@@ -1948,7 +1951,7 @@ static void try_deploy_shuba(int8_t dir_override) {
     set_console("You're tumbling from that impact!");
     return;
   }
-  if (p->fall_accum_px < SHUBA_MIN_FALL_PX) {
+  if (!from_jump && p->fall_accum_px < SHUBA_MIN_FALL_PX) {
     return; // Exact BTROOT.EXE 0x0F3E: must fall at least 2 tiles before Shuba catches air
   }
   p->shuba_deployed = true;
@@ -1958,6 +1961,9 @@ static void try_deploy_shuba(int8_t dir_override) {
   } else {
     p->auto_walk_dir = p->facing;
   }
+  p->jump_arc_frames = 0;
+  p->jump_hang_frames = 0;
+  p->jumped_forward = false;
   p->motion = PSTATE_GLIDING;
   p->vy = GLIDE_VY_Q;
   p->y_sub = 0;
@@ -2106,13 +2112,19 @@ static void touch_handler(const TouchEvent *event, void *context) {
         s_gc->cam_manual = false;
         int8_t tap_dir = (event->x < TOUCH_LEFT_X) ? -1 : 1;
 
-        if (p->motion == PSTATE_FALLING || p->motion == PSTATE_JUMPING || p->motion == PSTATE_GLIDING) {
-          // Falling/Airborne + Left/Right: steer glide or deploy Shuba (when falling >= 2 tiles)
+        if (p->motion == PSTATE_GLIDING) {
+          // Already gliding with Shuba -> steer glide left/right
           p->facing = tap_dir;
-          if (p->shuba_deployed || p->motion == PSTATE_JUMPING) {
-            p->auto_walk_dir = tap_dir;
-          }
-          if (!p->shuba_deployed && p->motion == PSTATE_FALLING) {
+          p->auto_walk_dir = tap_dir;
+        } else if (p->motion == PSTATE_FALLING) {
+          // Pure falling -> deploy Shuba gliding in tap_dir (never air-steer without Shuba!)
+          try_deploy_shuba(tap_dir);
+        } else if (p->motion == PSTATE_JUMPING) {
+          // Authentic 1984 BTROOT: you cannot air-steer a jump without a Shuba!
+          // Tapping opposite direction mid-jump (or either L/R while descending) deploys Shuba!
+          bool past_launch = (p->jump_arc_frames <= (uint8_t)(12 + p->jump_hang_frames));
+          bool descending = (p->jump_arc_frames <= 6);
+          if (descending || (past_launch && tap_dir == -p->facing)) {
             try_deploy_shuba(tap_dir);
           }
         } else if (p->motion == PSTATE_CLIMBING) {
@@ -2309,7 +2321,10 @@ static void perform_select_action(void) {
   PlayerState *p = &s_gc->player;
   if (p->motion == PSTATE_HURT) return;
   if (p->motion == PSTATE_JUMPING) {
-    // Authentic 1984 BTROOT: Shuba can only be deployed once falling, not mid-jump!
+    // Allow physical SELECT button to deploy Shuba once descending from jump arc
+    if (p->jump_arc_frames <= 6) {
+      try_deploy_shuba(0);
+    }
     return;
   }
   if (p->motion == PSTATE_FALLING) {
