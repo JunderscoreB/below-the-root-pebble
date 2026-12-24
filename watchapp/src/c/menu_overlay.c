@@ -830,9 +830,11 @@ static void trigger_entry(int idx, bool is_drop) {
     } else if (cmd == DBG_NEXT_TIME) {
       s_gc->stats.time_period = (uint8_t)((s_gc->stats.time_period + 1) & 7);
       s_gc->stats.period_ticks = 0;
+      world_refresh_ephemeral_npcs(s_gc);
     } else if (cmd >= DBG_TIME_BASE && cmd < DBG_TIME_BASE + 8) {
       s_gc->stats.time_period = (uint8_t)(cmd - DBG_TIME_BASE);
       s_gc->stats.period_ticks = 0;
+      world_refresh_ephemeral_npcs(s_gc);
     } else if (cmd == DBG_CLEAR_INV) {
       s_gc->stats.inventory_count = 0;
       world_sync_inventory_flags(s_gc);

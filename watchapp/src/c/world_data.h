@@ -81,6 +81,7 @@ void world_get_scroll_bounds(const GameContext *gc, int *min_c, int *max_c,
 void world_sync_smooth_cache(GameContext *gc);
 void world_cache_current_room(GameContext *gc);
 void world_refresh_hostile_on_save(GameContext *gc);
+void world_refresh_ephemeral_npcs(GameContext *gc);
 const SmoothRoomSlot *world_find_smooth_slot(const GameContext *gc, uint16_t room_id);
 void world_invalidate_smooth_cache(GameContext *gc);
 

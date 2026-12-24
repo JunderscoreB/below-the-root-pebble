@@ -694,12 +694,8 @@ void world_load_room(GameContext *gc, uint16_t room_id, bool is_interior) {
   }
 }
 
-void world_refresh_hostile_on_save(GameContext *gc) {
-  // Authentic 1984 behavior: ephemeral hostile patrols never appear mid-screen on their own,
-  // EXCEPT saving on a patrol screen can trigger a patrol appearance (placed away from player).
+static void spawn_hostile_npc_safe(GameContext *gc) {
   RoomState *rm = &gc->room;
-  if ((rm->lock_flag & 0xF0) != 0xE0 || rm->raw[225] == 0 || rm->npc.active) return;
-
   NpcState *npc = &rm->npc;
   npc->active = true;
   npc->sprite_type = (rm->raw[225] >> 4) & 0x0F;
@@ -727,6 +723,32 @@ void world_refresh_hostile_on_save(GameContext *gc) {
   npc->erdling_pense[1] = rm->raw[239];
   npc->offer_item = rm->raw[240];
   load_npc_sprites(npc, npc->sprite_type);
+}
+
+void world_refresh_hostile_on_save(GameContext *gc) {
+  // Authentic 1984 behavior: ephemeral hostile patrols never appear mid-screen on their own,
+  // EXCEPT saving on a patrol screen can trigger a patrol appearance (placed away from player).
+  RoomState *rm = &gc->room;
+  if ((rm->lock_flag & 0xF0) != 0xE0 || rm->raw[225] == 0 || rm->npc.active) return;
+  spawn_hostile_npc_safe(gc);
+}
+
+void world_refresh_ephemeral_npcs(GameContext *gc) {
+  // Debug time-of-day change: immediately re-evaluate & respawn/despawn ephemeral patrols
+  // in the current room and invalidate/refresh the smooth-scroll neighbor cache.
+  RoomState *rm = &gc->room;
+  if ((rm->lock_flag & 0xF0) == 0xE0 && rm->raw[225] != 0) {
+    if (should_spawn_room_npc(gc, rm->room_id, rm->lock_flag)) {
+      spawn_hostile_npc_safe(gc);
+    } else {
+      rm->npc.active = false;
+    }
+  }
+  world_invalidate_smooth_cache(gc);
+  if (gc->smooth_scroll) {
+    world_sync_smooth_cache(gc);
+    world_cache_current_room(gc);
+  }
 }
 
 bool tile_is_solid(uint8_t tid, bool is_crouching) {
