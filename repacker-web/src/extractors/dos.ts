@@ -577,6 +577,7 @@ function extractExtraUiStrings(img: Uint8Array): Uint8Array[] {
     strToU8(demo1),
     strToU8(demo2),
     strToU8(victory),
+    strToU8('DOS / IBM PC'),
   ];
 }
 

@@ -85,8 +85,9 @@ describe('DOS extractor — parity against out-of-git reference files (local onl
     expect(detected.confidence).toBe('hash');
     expect(bundle.metadata.roomCount).toBe(512);
     expect(bundle.metadata.spriteCount).toBe(159);
-    expect(bundle.metadata.stringCount).toBe(216);
+    expect(bundle.metadata.stringCount).toBe(217);
     expect(bundle.metadata.songCount).toBe(10);
+    expect(Buffer.from(bundle.resources.WORLD_META_BIN).includes(Buffer.from('DOS / IBM PC'))).toBe(true);
 
     // Check PNG signature on rendered Shuba menu icon
     expect(Array.from(bundle.resources.IMAGE_MENU_ICON.subarray(0, 8))).toEqual([
@@ -184,8 +185,9 @@ describe('Commodore 64 extractor — parity against out-of-git .d64 pair (local 
     expect(detected.variant).toBe('c64-d64-pair');
     expect(bundle.metadata.roomCount).toBe(512);
     expect(bundle.metadata.spriteCount).toBe(159);
-    expect(bundle.metadata.stringCount).toBe(216);
+    expect(bundle.metadata.stringCount).toBe(217);
     expect(bundle.metadata.songCount).toBe(10);
+    expect(Buffer.from(bundle.resources.WORLD_META_BIN).includes(Buffer.from('Commodore 64'))).toBe(true);
     expect(bundle.resources.ROOMS_BIN.length).toBe(131072);
     expect(bundle.resources.TILESETS_BIN.length).toBe(4608);
     expect(bundle.resources.SPRITES_BIN.length).toBe(10176);
@@ -217,8 +219,9 @@ describe('Apple II extractor — parity against out-of-git .dsk pair (local only
     expect(detected.variant).toBe('apple2-dsk-pair');
     expect(bundle.metadata.roomCount).toBe(512);
     expect(bundle.metadata.spriteCount).toBe(159);
-    expect(bundle.metadata.stringCount).toBe(216);
+    expect(bundle.metadata.stringCount).toBe(217);
     expect(bundle.metadata.songCount).toBe(0);
+    expect(Buffer.from(bundle.resources.WORLD_META_BIN).includes(Buffer.from('Apple II'))).toBe(true);
     expect(bundle.resources.ROOMS_BIN.length).toBe(131072);
     expect(bundle.resources.TILESETS_BIN.length).toBe(4608);
     expect(bundle.resources.SPRITES_BIN.length).toBe(10176);

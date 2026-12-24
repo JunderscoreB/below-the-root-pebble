@@ -51,6 +51,17 @@ const char *world_time_period_name(uint8_t period);
 #define META_STR_DEMO_1       214
 #define META_STR_DEMO_2       215
 #define META_STR_VICTORY      216
+#define META_STR_SOURCE       217 // Source platform label written by the repacker (e.g. "Commodore 64")
+
+// Original 1984 platform the game assets were repacked from
+typedef enum {
+  SOURCE_DOS = 0,
+  SOURCE_C64,
+  SOURCE_APPLE2,
+} SourcePlatform;
+
+const char *world_source_platform_name(void);
+SourcePlatform world_source_platform(void);
 
 // Load one of the strings (1..216) from flash into buf
 void world_load_string(const GameContext *gc, uint8_t str_id, char *buf, size_t buf_size);

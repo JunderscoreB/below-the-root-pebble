@@ -161,6 +161,18 @@ const char *world_quester_name(uint8_t quester_id) {
   return load_meta_str_cached((uint8_t)(META_STR_QUESTER_BASE + quester_id), "Quester");
 }
 
+// Builds repacked before the source label existed were DOS-only, so default to DOS.
+const char *world_source_platform_name(void) {
+  return load_meta_str_cached(META_STR_SOURCE, "DOS / IBM PC");
+}
+
+SourcePlatform world_source_platform(void) {
+  const char *name = world_source_platform_name();
+  if (strncmp(name, "Commodore", 9) == 0) return SOURCE_C64;
+  if (strncmp(name, "Apple", 5) == 0) return SOURCE_APPLE2;
+  return SOURCE_DOS;
+}
+
 const char *world_quester_traits(uint8_t quester_id) {
   if (quester_id >= 5) return "";
   return load_meta_str_cached((uint8_t)(META_STR_TRAIT_BASE + quester_id), "");

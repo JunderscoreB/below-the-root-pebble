@@ -457,6 +457,7 @@ function extractC64ExtraStrings(ram: Uint8Array): Uint8Array[] {
     strToU8(demo1),
     strToU8(demo2),
     strToU8(victory),
+    strToU8('Commodore 64'),
   ];
 }
 

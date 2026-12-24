@@ -351,6 +351,7 @@ function extractApple2ExtraStrings(ram: Uint8Array, qStats: Uint8Array): Uint8Ar
     strToU8(niceSentence(demo1Raw)),
     strToU8(niceSentence(demo2Raw)),
     strToU8(victory),
+    strToU8('Apple II'),
   ];
 }
 

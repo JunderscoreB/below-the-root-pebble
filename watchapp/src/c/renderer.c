@@ -246,9 +246,15 @@ static void render_hud(const GameContext *gc, GContext *ctx) {
   if (gc->mode == MODE_TITLE || gc->mode == MODE_DEMO) {
     graphics_context_set_text_color(ctx, (gc->mode == MODE_DEMO) ? GColorYellow : GColorBrightGreen);
     GRect title_r = PBL_IF_ROUND_ELSE(GRect(40, 22, SCREEN_W - 80, 20), GRect(0, 1, SCREEN_W, 18));
-    const char *hdr = (gc->mode == MODE_DEMO)
-                      ? (gc->is_sample_quest ? "SAMPLE QUEST - Tap" : "DEMO - Tap to Play")
-                      : "BELOW THE ROOT v0.9b";
+    const char *hdr;
+    if (gc->mode == MODE_DEMO) {
+      hdr = gc->is_sample_quest ? "SAMPLE QUEST - Tap" : "DEMO - Tap to Play";
+    } else {
+      SourcePlatform src = world_source_platform();
+      hdr = (src == SOURCE_C64) ? "BELOW THE ROOT (C64)" :
+            (src == SOURCE_APPLE2) ? "BELOW THE ROOT (Apple II)" :
+            "BELOW THE ROOT (DOS)";
+    }
     graphics_draw_text(ctx, hdr,
                        fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                        title_r, GTextOverflowModeTrailingEllipsis,

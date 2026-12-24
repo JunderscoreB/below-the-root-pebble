@@ -59,6 +59,7 @@ enum {
   TITLE_CMD_SOUND  = 0xFD,
   TITLE_CMD_DEMO   = 0xFC,
   TITLE_CMD_SCROLL = 0xF8,
+  TITLE_CMD_NOOP   = 0xF7,
 };
 
 typedef struct {
@@ -369,8 +370,15 @@ static void build_rpg_entries(void) {
   add_row("New Quest", buf2, RPG_ACT_NEW_QUEST, 0, false);
   add_row("Sample Quest", "Watch questers explore Green-Sky", RPG_ACT_SAMPLE_QUEST, 0, false);
   if (audio_is_supported()) {
-    add_row(audio_is_enabled() ? "Sound: ON (PCjr)" : "Sound: OFF",
-            audio_is_enabled() ? "Multi-voice PCjr music & SFX" : "Muted (tap to enable audio)",
+    SourcePlatform src = world_source_platform();
+    const char *snd_on = (src == SOURCE_C64) ? "Sound: ON (SID)" :
+                         (src == SOURCE_APPLE2) ? "Sound: ON (SFX)" :
+                         "Sound: ON (PCjr)";
+    const char *snd_sub = (src == SOURCE_C64) ? "Multi-voice C64 SID music & SFX" :
+                          (src == SOURCE_APPLE2) ? "Sound effects active (Apple II)" :
+                          "Multi-voice PCjr music & SFX";
+    add_row(audio_is_enabled() ? snd_on : "Sound: OFF",
+            audio_is_enabled() ? snd_sub : "Muted (tap to enable audio)",
             RPG_ACT_TOGGLE_SOUND, 0, false);
   }
   {
@@ -385,6 +393,8 @@ static void build_rpg_entries(void) {
             smooth_on ? "Seamless 2D scrolling across rooms" : "Classic flip-screen room transitions",
             RPG_ACT_TOGGLE_SCROLL, 0, false);
   }
+  snprintf(buf1, sizeof(buf1), "Source: %s", world_source_platform_name());
+  add_row(buf1, "1984 repacked assets (v0.9b)", RPG_ACT_RESUME, 0, false);
   add_row("Debug Tools", s_gc->debug_noclip ? "No-Clip: ON | Give Items" : "Give Items & No-Clip",
           RPG_ACT_DEBUG_MENU, 0, false);
   add_row("Quit (Save Snapshot)", "Auto-saves Exit Snapshot & exits", RPG_ACT_QUIT, 0, false);
@@ -593,9 +603,21 @@ static void build_title_load_entries(void) {
   add_row("Sample Quest", "Watch questers explore Green-Sky", RPG_ACT_SAMPLE_QUEST, TITLE_CMD_SAMPLE, false);
 
   add_header("QUEST & STATUS (v0.9b)");
+  {
+    char src_buf[36];
+    snprintf(src_buf, sizeof(src_buf), "Source: %s", world_source_platform_name());
+    add_row(src_buf, "1984 repacked assets", RPG_ACT_RESUME, TITLE_CMD_NOOP, false);
+  }
   if (audio_is_supported()) {
-    add_row(audio_is_enabled() ? "Sound: ON (PCjr)" : "Sound: OFF",
-            audio_is_enabled() ? "Multi-voice PCjr music & SFX" : "Muted (tap to enable audio)",
+    SourcePlatform src = world_source_platform();
+    const char *snd_on = (src == SOURCE_C64) ? "Sound: ON (SID)" :
+                         (src == SOURCE_APPLE2) ? "Sound: ON (SFX)" :
+                         "Sound: ON (PCjr)";
+    const char *snd_sub = (src == SOURCE_C64) ? "Multi-voice C64 SID music & SFX" :
+                          (src == SOURCE_APPLE2) ? "Sound effects active (Apple II)" :
+                          "Multi-voice PCjr music & SFX";
+    add_row(audio_is_enabled() ? snd_on : "Sound: OFF",
+            audio_is_enabled() ? snd_sub : "Muted (tap to enable audio)",
             RPG_ACT_TOGGLE_SOUND, TITLE_CMD_SOUND, false);
   }
   {
@@ -698,6 +720,9 @@ static void trigger_entry(int idx, bool is_drop) {
     if (cb) cb(qid);
   } else if (s_kind == OVERLAY_TITLE_LOAD) {
     uint8_t slot = e->param;
+    if (slot == TITLE_CMD_NOOP) {
+      return;
+    }
     if (slot == TITLE_CMD_SOUND) {
       bool next_on = !audio_is_enabled();
       audio_set_enabled(next_on);
