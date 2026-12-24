@@ -257,6 +257,36 @@ static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
   graphics_release_frame_buffer(ctx, fb);
 }
 
+// Crisp 4x5 pixel micro-glyphs for HUD stat bar acronyms (F, R, SP, ST)
+static void draw_micro_glyph(GContext *ctx, int x, int y, char ch, GColor color) {
+  uint8_t rows[5] = {0, 0, 0, 0, 0};
+  switch (ch) {
+    case 'F': rows[0] = 0xF; rows[1] = 0x8; rows[2] = 0xE; rows[3] = 0x8; rows[4] = 0x8; break;
+    case 'R': rows[0] = 0xE; rows[1] = 0x9; rows[2] = 0xE; rows[3] = 0xA; rows[4] = 0x9; break;
+    case 'S': rows[0] = 0x7; rows[1] = 0x8; rows[2] = 0x6; rows[3] = 0x1; rows[4] = 0xE; break;
+    case 'P': rows[0] = 0xE; rows[1] = 0x9; rows[2] = 0xE; rows[3] = 0x8; rows[4] = 0x8; break;
+    case 'T': rows[0] = 0xE; rows[1] = 0x4; rows[2] = 0x4; rows[3] = 0x4; rows[4] = 0x4; break;
+    default: return;
+  }
+  graphics_context_set_fill_color(ctx, color);
+  for (int r = 0; r < 5; r++) {
+    uint8_t bits = rows[r];
+    for (int c = 0; c < 4; c++) {
+      if (bits & (0x8 >> c)) {
+        graphics_fill_rect(ctx, GRect(x + c, y + r, 1, 1), 0, GCornerNone);
+      }
+    }
+  }
+}
+
+static void draw_micro_label(GContext *ctx, int x, int y, const char *s, GColor color) {
+  while (*s) {
+    draw_micro_glyph(ctx, x, y, *s, color);
+    x += (*s == 'T') ? 4 : 5;
+    s++;
+  }
+}
+
 static void draw_stat_bar(GContext *ctx, int x, int y, int w, int h,
                           uint8_t val, uint8_t max_val, GColor fill_color) {
   graphics_context_set_fill_color(ctx, GColorDarkGray);
@@ -327,23 +357,34 @@ static void render_hud(const GameContext *gc, GContext *ctx) {
   graphics_context_set_text_color(ctx, GColorWhite);
 
 #if defined(PBL_ROUND)
-  // Gabbro (260x260 round): centered status label in upper cap + 4 centered stat bars below
+  // Gabbro (260x260 round): centered status label in upper cap + 4 labeled stat bars below
   graphics_draw_text(ctx, hud_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(64, 12, SCREEN_W - 128, 18), GTextOverflowModeTrailingEllipsis,
+                     GRect(64, 9, SCREEN_W - 128, 18), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
-  // 4 symmetric stat bars (32px wide, 6px tall, 4px gaps = 140px centered at x=60..200, y=35)
-  draw_stat_bar(ctx,  60, 35, 32, 6, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
-  draw_stat_bar(ctx,  96, 35, 32, 6, gc->stats.rest, gc->stats.rest_max, GColorYellow);
-  draw_stat_bar(ctx, 132, 35, 32, 6, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
-  draw_stat_bar(ctx, 168, 35, 32, 6, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
+  // Crisp micro-acronyms centered directly above the 4 stat bars (y=29..33)
+  draw_micro_label(ctx,  74, 29, "F",  GColorBrightGreen);
+  draw_micro_label(ctx, 110, 29, "R",  GColorYellow);
+  draw_micro_label(ctx, 143, 29, "SP", GColorCyan);
+  draw_micro_label(ctx, 180, 29, "ST", GColorSunsetOrange);
+  // 4 symmetric stat bars (32px wide, 6px tall, 4px gaps = 140px centered at x=60..200, y=36)
+  draw_stat_bar(ctx,  60, 36, 32, 6, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
+  draw_stat_bar(ctx,  96, 36, 32, 6, gc->stats.rest, gc->stats.rest_max, GColorYellow);
+  draw_stat_bar(ctx, 132, 36, 32, 6, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
+  draw_stat_bar(ctx, 168, 36, 32, 6, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
 #else
-  // Emery (200x228 rect): symmetric left/right stat bars framing centered HUD text
-  draw_stat_bar(ctx, 4, 4, 34, 5, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
-  draw_stat_bar(ctx, 4, 11, 34, 5, gc->stats.rest, gc->stats.rest_max, GColorYellow);
-  draw_stat_bar(ctx, SCREEN_W - 38, 4, 34, 5, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
-  draw_stat_bar(ctx, SCREEN_W - 38, 11, 34, 5, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
+  // Emery (200x228 rect): labeled left/right stat bars framing centered HUD text
+  draw_micro_label(ctx, 3, 4, "F", GColorBrightGreen);
+  draw_stat_bar(ctx, 9, 4, 31, 5, gc->stats.food, gc->stats.food_max, GColorBrightGreen);
+  draw_micro_label(ctx, 3, 11, "R", GColorYellow);
+  draw_stat_bar(ctx, 9, 11, 31, 5, gc->stats.rest, gc->stats.rest_max, GColorYellow);
+
+  draw_micro_label(ctx, SCREEN_W - 45, 4, "SP", GColorCyan);
+  draw_stat_bar(ctx, SCREEN_W - 34, 4, 31, 5, gc->stats.spirit, gc->stats.spirit_max, GColorCyan);
+  draw_micro_label(ctx, SCREEN_W - 45, 11, "ST", GColorSunsetOrange);
+  draw_stat_bar(ctx, SCREEN_W - 34, 11, 31, 5, gc->stats.stamina, gc->stats.stamina_max, GColorSunsetOrange);
+
   graphics_draw_text(ctx, hud_buf, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(40, 1, SCREEN_W - 80, 18), GTextOverflowModeTrailingEllipsis,
+                     GRect(43, 1, SCREEN_W - 91, 18), GTextOverflowModeTrailingEllipsis,
                      GTextAlignmentCenter, NULL);
 #endif
 }
@@ -436,6 +477,19 @@ static void render_overlays(const GameContext *gc, GContext *ctx) {
     graphics_draw_text(ctx, pbuf, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                        GRect(4, CONSOLE_Y + CONSOLE_H - 16, SCREEN_W - 8, 16),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentRight, NULL);
+#endif
+  } else if (gc->mode != MODE_TITLE && gc->mode != MODE_DEMO && !gc->console_hide_time) {
+    // Persistent bottom-center Time of Day (automatically hidden for Speak/Pense dialogs & multi-line messages)
+    const char *tod = world_time_period_name(gc->stats.time_period);
+    graphics_context_set_text_color(ctx, GColorPastelYellow);
+#if defined(PBL_ROUND)
+    graphics_draw_text(ctx, tod, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(50, CONSOLE_Y + 21, SCREEN_W - 100, 18),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+#else
+    graphics_draw_text(ctx, tod, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(4, CONSOLE_Y + CONSOLE_H - 21, SCREEN_W - 8, 18),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 #endif
   }
 }

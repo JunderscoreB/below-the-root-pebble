@@ -277,5 +277,6 @@ typedef struct {
   bool is_sample_quest;      // True when running full 1984 Sample Quest preview
   uint8_t console_page;
   uint8_t console_page_count;
+  bool console_hide_time;    // Hide persistent bottom-center time of day for dialogs / multi-line text
   char console_text[192];
 } GameContext;

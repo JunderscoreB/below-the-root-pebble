@@ -89,7 +89,7 @@ static uint32_t now_ms(void) {
 #define CONSOLE_PAGE_LEN  96
 static char s_console_pages[CONSOLE_MAX_PAGES][CONSOLE_PAGE_LEN];
 
-static void set_console(const char *msg) {
+static void set_console_ex(const char *msg, bool hide_time) {
   snprintf(s_gc->console_text, sizeof(s_gc->console_text), "%s", msg ? msg : "");
   const char *src = s_gc->console_text;
   GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
@@ -103,6 +103,8 @@ static void set_console(const char *msg) {
     snprintf(s_console_pages[0], sizeof(s_console_pages[0]), "%.95s", src);
     s_gc->console_page_count = 1;
     s_gc->console_page = 0;
+    // Show persistent bottom-center time of day whenever message fits on 1 line and isn't a dialog
+    s_gc->console_hide_time = hide_time || (full_sz.h > 22);
     text_layer_set_text(s_console_layer, s_console_pages[0]);
     return;
   }
@@ -161,7 +163,12 @@ static void set_console(const char *msg) {
   }
   s_gc->console_page_count = pages;
   s_gc->console_page = 0;
+  s_gc->console_hide_time = true;
   text_layer_set_text(s_console_layer, s_console_pages[0]);
+}
+
+static void set_console(const char *msg) {
+  set_console_ex(msg, false);
 }
 
 static void advance_console_page(void) {
@@ -520,19 +527,18 @@ static int8_t find_door_at_player(void) {
 }
 
 static void describe_current_room(void) {
-  char buf[128];
+  char buf[96];
   const char *zone = s_gc->room.is_interior ? "Interior" :
                      (s_gc->room.room_id >= 0x180 ? "Below Root" : "Green-Sky");
   if (s_gc->room.is_dark) {
-    snprintf(buf, sizeof(buf), "%s #%u | Pitch dark! BACK -> Inventory to light lamp.",
+    snprintf(buf, sizeof(buf), "%s #%u - Pitch dark!",
              zone, (unsigned)s_gc->room.room_id);
   } else if (s_gc->room.npc.active) {
-    snprintf(buf, sizeof(buf), "%s #%u | Someone is here. SEL:Speak | UP/DN:Look",
+    snprintf(buf, sizeof(buf), "%s #%u - Someone here",
              zone, (unsigned)s_gc->room.room_id);
   } else {
-    snprintf(buf, sizeof(buf), "%s #%u | %s | UP/DN:Look | BACK:Menu",
-             zone, (unsigned)s_gc->room.room_id,
-             world_time_period_name(s_gc->stats.time_period));
+    snprintf(buf, sizeof(buf), "%s #%u",
+             zone, (unsigned)s_gc->room.room_id);
   }
   set_console(buf);
 }
@@ -926,7 +932,8 @@ static void speak_with_npc(bool pense_mode) {
       snprintf(out, sizeof(out), "NO RESPONSE");
     }
   }
-  set_console(out);
+  // Hide persistent time-of-day footer while showing Speak/Pense dialogue
+  set_console_ex(out, true);
 }
 
 static bool player_carries_item(ItemType type) {
@@ -1304,7 +1311,7 @@ static void try_interact_grounded(void) {
       return;
     }
   }
-  set_console("Nothing nearby. BACK: RPG Menu | Hold center: Examine");
+  set_console("Nothing nearby. BACK: Menu");
 }
 
 // Exact BTROOT.EXE 0x7314..0x73C2 GRUNSPREKE: grow a living limb (tile 0xDF) ahead!
