@@ -2292,7 +2292,29 @@ static void perform_up_action(void) {
   PlayerState *p = &s_gc->player;
   if (p->motion == PSTATE_HURT) return;
 
-  if ((p->motion == PSTATE_IDLE || p->motion == PSTATE_WALKING) && find_door_at_player() >= 0) {
+  // Walking or running -> UP stops the quester immediately (never jumps!)
+  if (p->motion == PSTATE_WALKING || (p->motion == PSTATE_IDLE && p->auto_walk_dir != 0)) {
+    p->auto_walk_dir = 0;
+    p->is_running = false;
+    p->motion = PSTATE_IDLE;
+    p->sprite_frame = (p->facing < 0) ? 0 : 3;
+    return;
+  }
+
+  // Crouching/crawling: if crouched still at a doorway, enter it; otherwise stand up & stop!
+  if (p->motion == PSTATE_CROUCHING) {
+    if (p->auto_walk_dir == 0 && find_door_at_player() >= 0) {
+      try_enter_door();
+      return;
+    }
+    p->auto_walk_dir = 0;
+    p->is_running = false;
+    p->motion = PSTATE_IDLE;
+    p->sprite_frame = (p->facing < 0) ? 0 : 3;
+    return;
+  }
+
+  if (p->motion == PSTATE_IDLE && find_door_at_player() >= 0) {
     try_enter_door();
     return;
   }
@@ -2323,13 +2345,8 @@ static void perform_up_action(void) {
     return;
   }
 
-  if (p->motion == PSTATE_CROUCHING) {
-    p->motion = PSTATE_IDLE;
-    return;
-  }
-
-  if (p->motion == PSTATE_IDLE || p->motion == PSTATE_WALKING) {
-    start_player_jump(p->auto_walk_dir != 0);
+  if (p->motion == PSTATE_IDLE) {
+    start_player_jump(false);
   }
 }
 
@@ -2369,8 +2386,10 @@ static void perform_down_action(void) {
   }
 
   if (p->motion == PSTATE_IDLE || p->motion == PSTATE_WALKING) {
-    p->motion = PSTATE_CROUCHING;
+    p->auto_walk_dir = 0;
     p->is_running = false;
+    p->motion = PSTATE_CROUCHING;
+    p->sprite_frame = (p->facing < 0) ? 17 : 20;
     audio_play_sfx(SFX_CROUCH);
   } else if (p->motion == PSTATE_CROUCHING) {
     p->motion = PSTATE_IDLE;
