@@ -48,7 +48,9 @@ enum {
   DBG_CLEAR_INV     = 0xF2,
   DBG_NEXT_SONG     = 0xF3,
   DBG_CLOSE         = 0xF4,
-  DBG_SKILL_BASE    = 0xE0, // 0xE0..0xE5 -> Spirit Limit 5, 10, 15, 20, 25, 30
+  DBG_NEXT_TIME     = 0xF5,
+  DBG_SKILL_BASE    = 0xE0, // 0xE0..0xE5 -> Individual spirit skill toggles
+  DBG_TIME_BASE     = 0xD0, // 0xD0..0xD7 -> Direct time-of-day selection (0..7)
 };
 
 static uint8_t s_jukebox_song = 0;
@@ -442,6 +444,9 @@ static void build_debug_entries(void) {
           RPG_ACT_RESUME, DBG_TOGGLE_NOCLIP, false);
   add_row("Max Stats & Spirit", "Full Food, Rest, Stam & 30 Sp",
           RPG_ACT_RESUME, DBG_FULL_STATS, false);
+  snprintf(hdr, sizeof(hdr), "%s | Tap: Next",
+           world_time_period_name(s_gc->stats.time_period));
+  add_row("Cycle Time of Day", hdr, RPG_ACT_RESUME, DBG_NEXT_TIME, false);
   snprintf(hdr, sizeof(hdr), "Clear Inventory (%u/%u)",
            (unsigned)s_gc->stats.inventory_count, (unsigned)INVENTORY_MAX);
   add_row("Clear Inventory", hdr, RPG_ACT_RESUME, DBG_CLEAR_INV, false);
@@ -467,6 +472,14 @@ static void build_debug_entries(void) {
               has_it ? "UNLOCKED | Tap to lock" : "Locked | Tap to unlock",
               RPG_ACT_RESUME, (uint8_t)(DBG_SKILL_BASE + i), false);
     }
+  }
+
+  add_header("SET TIME OF DAY");
+  for (uint8_t t = 0; t < 8; t++) {
+    bool is_cur = ((s_gc->stats.time_period & 7) == t);
+    add_row(world_time_period_name(t),
+            is_cur ? "CURRENT" : "Tap to set time of day",
+            RPG_ACT_RESUME, (uint8_t)(DBG_TIME_BASE + t), false);
   }
 
   snprintf(hdr, sizeof(hdr), "GIVE ITEM (%u/%u)",
@@ -814,6 +827,12 @@ static void trigger_entry(int idx, bool is_drop) {
         if (s_gc->stats.spirit_max < need) s_gc->stats.spirit_max = need;
         if (s_gc->stats.spirit < need) s_gc->stats.spirit = s_gc->stats.spirit_max;
       }
+    } else if (cmd == DBG_NEXT_TIME) {
+      s_gc->stats.time_period = (uint8_t)((s_gc->stats.time_period + 1) & 7);
+      s_gc->stats.period_ticks = 0;
+    } else if (cmd >= DBG_TIME_BASE && cmd < DBG_TIME_BASE + 8) {
+      s_gc->stats.time_period = (uint8_t)(cmd - DBG_TIME_BASE);
+      s_gc->stats.period_ticks = 0;
     } else if (cmd == DBG_CLEAR_INV) {
       s_gc->stats.inventory_count = 0;
       world_sync_inventory_flags(s_gc);
