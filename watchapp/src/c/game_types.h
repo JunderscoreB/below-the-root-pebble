@@ -228,13 +228,21 @@ typedef struct {
   bool has_falla_key;
 } RpgStats;
 
-// Lightweight cached neighbor room for 2x2 seamless smooth scrolling (~808 bytes each)
+// Lightweight cached neighbor room for 2x2 seamless smooth scrolling (~880 bytes each)
 typedef struct {
   uint16_t room_id;
   bool valid;
   bool is_dark;
   uint8_t color_overrides[4];
   uint8_t tilemap[ROOM_TILES];
+  // Cached NPC preview so smooth scrolling renders NPCs/patrols before crossing room seams
+  // and keeps ephemeral enemy presence locked while a room is visible on screen
+  bool npc_active;
+  uint8_t npc_lock_flag;
+  int16_t npc_px_x;
+  int16_t npc_px_y;
+  int8_t npc_facing;
+  uint8_t npc_frame0[SPRITE_SIZE];
 } SmoothRoomSlot;
 
 typedef struct {

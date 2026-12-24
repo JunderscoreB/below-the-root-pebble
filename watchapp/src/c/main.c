@@ -1693,6 +1693,7 @@ static void on_rpg_menu_action(RpgMenuAction action, uint8_t param) {
       char buf[96];
       if (save_system_save_slot(param, s_gc)) {
         vibes_short_pulse();
+        world_refresh_hostile_on_save(s_gc);
         snprintf(buf, sizeof(buf), "Quest saved to Slot %u!", (unsigned)(param + 1));
         set_console(buf);
       } else {
@@ -2128,9 +2129,12 @@ static void touch_handler(const TouchEvent *event, void *context) {
             p->vy = 0;
           }
         } else if (p->motion == PSTATE_CROUCHING) {
-          // Crawling left/right; tapping opposite stops crawl
+          // Crawling left/right; tapping opposite stops crawl; idle opposite turns around first
           if (p->auto_walk_dir == -tap_dir) {
             p->auto_walk_dir = 0;
+          } else if (p->auto_walk_dir == 0 && p->facing != tap_dir) {
+            p->facing = tap_dir;
+            p->sprite_frame = (tap_dir < 0) ? 17 : 20;
           } else {
             p->auto_walk_dir = tap_dir;
             p->facing = tap_dir;
@@ -2138,15 +2142,20 @@ static void touch_handler(const TouchEvent *event, void *context) {
         } else {
           // Standing or Walking/Running on ground:
           if (p->auto_walk_dir == tap_dir) {
-            // Tapping FORWARD while already walking/running (or quick double-tap!) -> JUMP!
+            // Tapping FORWARD while already walking/running -> JUMP!
             p->facing = tap_dir;
             start_player_jump(true);
           } else if (p->auto_walk_dir == -tap_dir) {
             // Tapping OPPOSITE direction while moving -> STOP (authentic 1984 control!)
             p->auto_walk_dir = 0;
             p->is_running = false;
+          } else if (p->facing != tap_dir) {
+            // Standing idle facing the other way -> turn around in place first;
+            // next tap in this direction starts walking (exact 1984 BTROOT behavior!)
+            p->facing = tap_dir;
+            p->sprite_frame = (tap_dir < 0) ? 0 : 3;
           } else {
-            // Standing idle -> start walking in tap_dir
+            // Standing idle already facing tap_dir -> start walking!
             p->auto_walk_dir = tap_dir;
             p->is_running = false;
             p->facing = tap_dir;

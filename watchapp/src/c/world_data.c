@@ -320,7 +320,18 @@ void world_get_scroll_bounds(const GameContext *gc, int *min_c, int *max_c,
   int lc = cur_c, rc = cur_c, tr = cur_r, br = cur_r;
   bool wx = false;
 
-  if (!gc->room.is_interior) {
+  if (rid == TITLE_ROOM_ID) {
+    // Title/Intro banner (0x09D): lock vertically to 0 (no leaking row below/above!),
+    // allow smooth horizontal transition right into credit act 2 (0x09E)
+    lc = cur_c; rc = 30;
+    tr = cur_r; br = cur_r;
+    wx = false;
+  } else if (rid == 0x09E || rid == 0x07E || rid == 0x07D) {
+    // 2x2 intro tour block (cols 29..30, rows 3..4) — never leaks unrelated rooms below/above!
+    lc = 29; rc = 30;
+    tr = 3; br = 4;
+    wx = false;
+  } else if (!gc->room.is_interior) {
     // Exterior Green-Sky (rows 0..11, seamless horizontal globe wrap)
     lc = 0; rc = WORLD_COLS - 1;
     tr = 0; br = 11;
@@ -367,6 +378,46 @@ const SmoothRoomSlot *world_find_smooth_slot(const GameContext *gc, uint16_t roo
   return NULL;
 }
 
+// Ephemeral Salaat / Nekom hostile patrols (lock_flag 0xE0..0xE3) appear only during
+// certain time periods (matching 1984 BTROOT behavior where patrols come and go over time).
+static bool should_spawn_room_npc(const GameContext *gc, uint16_t room_id, uint8_t lock_flag) {
+  if ((lock_flag & 0xF0) != 0xE0) return true;
+  if (gc->mode == MODE_DEMO || gc->mode == MODE_TITLE) return false;
+  return ((((uint32_t)room_id + (uint32_t)(room_id >> 2) +
+            (uint32_t)gc->stats.time_period + (uint32_t)gc->stats.current_day) & 1u) == 0u);
+}
+
+static void parse_npc_spawn_pos(const uint8_t *raw, int16_t *out_x, int16_t *out_y,
+                                int16_t *out_min_x, int16_t *out_max_x) {
+  uint8_t base_x = raw[228];
+  uint8_t base_y = raw[229];
+  uint8_t span = (raw[227] >> 4) & 0x0F;
+  uint8_t bound_a = raw[230]; // BTROOT.EXE 0x6FEE: patrol endpoints 0x7A55 / 0x7A56
+  uint8_t bound_b = raw[231];
+  if (base_x >= ROOM_COLS) base_x = 16;
+  if (base_y >= ROOM_ROWS) base_y = 14;
+  int16_t min_x, max_x;
+  if (bound_a < ROOM_COLS && bound_b < ROOM_COLS && (bound_a > 0 || bound_b > 0)) {
+    uint8_t lo = (bound_a < bound_b) ? bound_a : bound_b;
+    uint8_t hi = (bound_a < bound_b) ? bound_b : bound_a;
+    min_x = (int16_t)lo * 8 + 4;
+    max_x = (int16_t)hi * 8 + 4;
+  } else {
+    min_x = (int16_t)base_x * 8 + 4;
+    max_x = (int16_t)(base_x + span) * 8 + 4;
+  }
+  if (max_x > ROOM_PX_W - 14) max_x = ROOM_PX_W - 14;
+  if (min_x < 14) min_x = 14;
+  if (max_x < min_x) max_x = min_x;
+  int16_t px = (int16_t)base_x * 8 + 4;
+  if (px < min_x) px = min_x;
+  if (px > max_x) px = max_x;
+  if (out_x) *out_x = px;
+  if (out_y) *out_y = (int16_t)(base_y + 1) * 8;
+  if (out_min_x) *out_min_x = min_x;
+  if (out_max_x) *out_max_x = max_x;
+}
+
 void world_cache_current_room(GameContext *gc) {
   if (!gc->smooth_scroll || gc->mode == MODE_TITLE) return;
   uint16_t rid = gc->room.room_id;
@@ -392,6 +443,14 @@ void world_cache_current_room(GameContext *gc) {
   slot->is_dark = gc->room.is_dark;
   memcpy(slot->tilemap, gc->room.tilemap, ROOM_TILES);
   memcpy(slot->color_overrides, gc->room.color_overrides, 4);
+  slot->npc_active = gc->room.npc.active;
+  slot->npc_lock_flag = gc->room.lock_flag;
+  slot->npc_px_x = gc->room.npc.px_x;
+  slot->npc_px_y = gc->room.npc.px_y;
+  slot->npc_facing = gc->room.npc.facing;
+  if (gc->room.npc.active) {
+    memcpy(slot->npc_frame0, gc->room.npc.frames, SPRITE_SIZE);
+  }
 }
 
 static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_ids[3], int keep_cnt) {
@@ -440,6 +499,23 @@ static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_id
   slot->color_overrides[2] = raw[254];
   slot->color_overrides[3] = raw[255];
   stamp_objects_into_tilemap(gc, room_id, slot->tilemap);
+
+  // Pre-evaluate & cache neighbor room's NPC while scrolling into view so NPCs & patrols
+  // never suddenly pop in when crossing a room seam!
+  slot->npc_lock_flag = raw[242];
+  if (room_id != TITLE_ROOM_ID && raw[225] != 0 &&
+      should_spawn_room_npc(gc, room_id, raw[242])) {
+    slot->npc_active = true;
+    parse_npc_spawn_pos(raw, &slot->npc_px_x, &slot->npc_px_y, NULL, NULL);
+    slot->npc_facing = 1;
+    uint8_t sprite_type = (raw[225] >> 4) & 0x0F;
+    if (sprite_type > 10) sprite_type = 0;
+    uint32_t sprite_idx = 1 + (uint32_t)sprite_type * 3;
+    ResHandle spr_h = resource_get_handle(RESOURCE_ID_SPRITES_BIN);
+    resource_load_byte_range(spr_h, sprite_idx * SPRITE_SIZE, slot->npc_frame0, SPRITE_SIZE);
+  } else {
+    slot->npc_active = false;
+  }
 }
 
 void world_sync_smooth_cache(GameContext *gc) {
@@ -549,36 +625,30 @@ void world_load_room(GameContext *gc, uint16_t room_id, bool is_interior) {
 
   stamp_room_objects(gc);
 
+  // Preserve exact NPC visibility if this room was already visible in smooth_cache[]
+  // so an ephemeral enemy NEVER pops into existence while the player is already looking at it!
+  const SmoothRoomSlot *cached_slot = gc->smooth_scroll ? world_find_smooth_slot(gc, room_id) : NULL;
+  bool spawn_npc = false;
   if (room_id != TITLE_ROOM_ID && rm->raw[225] != 0) {
+    if (cached_slot) {
+      spawn_npc = cached_slot->npc_active;
+    } else {
+      spawn_npc = should_spawn_room_npc(gc, room_id, rm->lock_flag);
+    }
+  }
+
+  if (spawn_npc) {
     NpcState *npc = &rm->npc;
     npc->active = true;
     npc->sprite_type = (rm->raw[225] >> 4) & 0x0F;
     npc->npc_id = rm->raw[241];
-    uint8_t base_x = rm->raw[228];
-    uint8_t base_y = rm->raw[229];
-    uint8_t span = (rm->raw[227] >> 4) & 0x0F;
-    uint8_t bound_a = rm->raw[230]; // BTROOT.EXE 0x6FEE: patrol endpoints 0x7A55 / 0x7A56
-    uint8_t bound_b = rm->raw[231];
-    if (base_x >= ROOM_COLS) base_x = 16;
-    if (base_y >= ROOM_ROWS) base_y = 14;
-    if (bound_a < ROOM_COLS && bound_b < ROOM_COLS && (bound_a > 0 || bound_b > 0)) {
-      uint8_t lo = (bound_a < bound_b) ? bound_a : bound_b;
-      uint8_t hi = (bound_a < bound_b) ? bound_b : bound_a;
-      npc->min_x = (int16_t)lo * 8 + 4;
-      npc->max_x = (int16_t)hi * 8 + 4;
-    } else {
-      npc->min_x = (int16_t)base_x * 8 + 4;
-      npc->max_x = (int16_t)(base_x + span) * 8 + 4;
+    parse_npc_spawn_pos(rm->raw, &npc->px_x, &npc->px_y, &npc->min_x, &npc->max_x);
+    if (cached_slot && cached_slot->npc_active) {
+      npc->px_x = cached_slot->npc_px_x;
+      npc->px_y = cached_slot->npc_px_y;
     }
-    if (npc->max_x > ROOM_PX_W - 14) npc->max_x = ROOM_PX_W - 14;
-    if (npc->min_x < 14) npc->min_x = 14;
-    if (npc->max_x < npc->min_x) npc->max_x = npc->min_x;
-    npc->px_x = (int16_t)base_x * 8 + 4;
-    if (npc->px_x < npc->min_x) npc->px_x = npc->min_x;
-    if (npc->px_x > npc->max_x) npc->px_x = npc->max_x;
-    npc->px_y = (int16_t)(base_y + 1) * 8;
     npc->dir = 1;
-    npc->facing = 1;
+    npc->facing = (cached_slot && cached_slot->npc_active) ? cached_slot->npc_facing : 1;
     npc->pause_timer = 0;
     npc->faction = rm->raw[226] & 0x0F;
     npc->trust_req = (rm->raw[226] >> 4) & 0x0F;
@@ -593,6 +663,40 @@ void world_load_room(GameContext *gc, uint16_t room_id, bool is_interior) {
     npc->offer_item = rm->raw[240];
     load_npc_sprites(npc, npc->sprite_type);
   }
+}
+
+void world_refresh_hostile_on_save(GameContext *gc) {
+  // Authentic 1984 behavior: ephemeral hostile patrols never appear mid-screen on their own,
+  // EXCEPT saving on a patrol screen can trigger a patrol appearance (placed away from player).
+  RoomState *rm = &gc->room;
+  if ((rm->lock_flag & 0xF0) != 0xE0 || rm->raw[225] == 0 || rm->npc.active) return;
+
+  NpcState *npc = &rm->npc;
+  npc->active = true;
+  npc->sprite_type = (rm->raw[225] >> 4) & 0x0F;
+  npc->npc_id = rm->raw[241];
+  parse_npc_spawn_pos(rm->raw, &npc->px_x, &npc->px_y, &npc->min_x, &npc->max_x);
+  // Place at the patrol endpoint furthest from the player so it's never an unfair instant grab
+  int d_min = gc->player.px_x - npc->min_x;
+  if (d_min < 0) d_min = -d_min;
+  int d_max = gc->player.px_x - npc->max_x;
+  if (d_max < 0) d_max = -d_max;
+  npc->px_x = (d_max >= d_min) ? npc->max_x : npc->min_x;
+  npc->dir = (npc->px_x >= gc->player.px_x) ? -1 : 1;
+  npc->facing = npc->dir;
+  npc->pause_timer = 18;
+  npc->faction = rm->raw[226] & 0x0F;
+  npc->trust_req = (rm->raw[226] >> 4) & 0x0F;
+  npc->kindar_speak[0] = rm->raw[232];
+  npc->kindar_speak[1] = rm->raw[233];
+  npc->kindar_pense[0] = rm->raw[234];
+  npc->kindar_pense[1] = rm->raw[235];
+  npc->erdling_speak[0] = rm->raw[236];
+  npc->erdling_speak[1] = rm->raw[237];
+  npc->erdling_pense[0] = rm->raw[238];
+  npc->erdling_pense[1] = rm->raw[239];
+  npc->offer_item = rm->raw[240];
+  load_npc_sprites(npc, npc->sprite_type);
 }
 
 bool tile_is_solid(uint8_t tid, bool is_crouching) {

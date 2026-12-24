@@ -70,6 +70,12 @@ static void blit_sprite_24x42(GBitmap *fb, const uint8_t *spr64, int16_t screen_
   }
 }
 
+static inline uint8_t npc_color_for_lock(uint8_t lock_flag) {
+  if (lock_flag == 0xE2 || lock_flag == 0xE3) return GColorYellowARGB8;    // D'ol Nekom patrol
+  if (lock_flag == 0xE0 || lock_flag == 0xE1) return GColorLightGrayARGB8; // D'ol Salaat patrol
+  return GColorCyanARGB8;
+}
+
 static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
   GBitmap *fb = graphics_capture_frame_buffer(ctx);
   if (!fb) return;
@@ -200,6 +206,33 @@ static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
 
   // On Title Screen, show only the authentic 1984 title art (no sprites)
   if (gc->mode != MODE_TITLE) {
+    // In smooth-scroll mode, render NPCs from visible cached neighbor rooms so friendly NPCs,
+    // creatures, and hostile patrols appear smoothly before you cross room boundaries!
+    if (multi_room) {
+      int min_c, max_c, min_r, max_r;
+      bool wrap_x;
+      world_get_scroll_bounds(gc, &min_c, &max_c, &min_r, &max_r, &wrap_x);
+      int cur_c = (int)(rm->room_id % WORLD_COLS);
+      int cur_r = (int)(rm->room_id / WORLD_COLS);
+      for (int dr = -1; dr <= 1; dr++) {
+        for (int dc = -1; dc <= 1; dc++) {
+          if (dc == 0 && dr == 0) continue;
+          int tr = cur_r + dr;
+          int tc = cur_c + dc;
+          if (tr < min_r || tr > max_r) continue;
+          if (wrap_x) tc = (tc + WORLD_COLS) % WORLD_COLS;
+          else if (tc < min_c || tc > max_c) continue;
+          const SmoothRoomSlot *sl = world_find_smooth_slot(gc, (uint16_t)(tr * WORLD_COLS + tc));
+          if (!sl || sl->is_dark || !sl->npc_active) continue;
+          int16_t sx = (int16_t)(sl->npc_px_x + dc * ROOM_PX_W - cam_x - 12);
+          int16_t sy = (int16_t)(sl->npc_px_y + dr * ROOM_SCROLL_H - cam_y - 42);
+          if (sx + 24 < 0 || sx >= VIEWPORT_W || sy + 42 < 0 || sy >= VIEWPORT_H) continue;
+          blit_sprite_24x42(fb, sl->npc_frame0, sx, sy,
+                            npc_color_for_lock(sl->npc_lock_flag), sl->npc_facing > 0);
+        }
+      }
+    }
+
     if (!rm->is_dark && rm->npc.active) {
       int16_t npc_sx = rm->npc.px_x - cam_x - 12;
       int16_t npc_vy = rm->npc.px_y - cam_y - 42;
@@ -209,7 +242,7 @@ static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
       // Mirror horizontally when facing/walking RIGHT (facing > 0) so NPCs never walk backwards!
       bool npc_flip = (rm->npc.facing > 0);
       blit_sprite_24x42(fb, &rm->npc.frames[f * SPRITE_SIZE], npc_sx, npc_vy,
-                        GColorCyanARGB8, npc_flip);
+                        npc_color_for_lock(rm->lock_flag), npc_flip);
     }
 
     uint8_t pframe = gc->player.sprite_frame;
