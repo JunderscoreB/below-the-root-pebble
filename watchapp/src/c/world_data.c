@@ -418,6 +418,33 @@ static void parse_npc_spawn_pos(const uint8_t *raw, int16_t *out_x, int16_t *out
   if (out_max_x) *out_max_x = max_x;
 }
 
+static void snap_npc_y_to_ground(const uint8_t *tilemap, int16_t px_x, int16_t *io_y) {
+  int col = px_x / 8;
+  if (col < 0 || col >= ROOM_COLS) return;
+  int row = (*io_y) / 8;
+  // Search nearest solid/climbable floor around initial row (handles sloped patrol endpoints!)
+  for (int delta = 0; delta <= 4; delta++) {
+    int r_down = row + delta;
+    if (r_down >= 0 && r_down < ROOM_ROWS) {
+      uint8_t t = tilemap[r_down * ROOM_COLS + col];
+      if (tile_is_solid(t, false) || tile_is_climbable(t)) {
+        *io_y = (int16_t)(r_down * 8);
+        return;
+      }
+    }
+    if (delta > 0) {
+      int r_up = row - delta;
+      if (r_up >= 0 && r_up < ROOM_ROWS) {
+        uint8_t t = tilemap[r_up * ROOM_COLS + col];
+        if (tile_is_solid(t, false) || tile_is_climbable(t)) {
+          *io_y = (int16_t)(r_up * 8);
+          return;
+        }
+      }
+    }
+  }
+}
+
 void world_cache_current_room(GameContext *gc) {
   if (!gc->smooth_scroll || gc->mode == MODE_TITLE) return;
   uint16_t rid = gc->room.room_id;
@@ -507,6 +534,7 @@ static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_id
       should_spawn_room_npc(gc, room_id, raw[242])) {
     slot->npc_active = true;
     parse_npc_spawn_pos(raw, &slot->npc_px_x, &slot->npc_px_y, NULL, NULL);
+    snap_npc_y_to_ground(slot->tilemap, slot->npc_px_x, &slot->npc_px_y);
     slot->npc_facing = 1;
     uint8_t sprite_type = (raw[225] >> 4) & 0x0F;
     if (sprite_type > 10) sprite_type = 0;
@@ -647,6 +675,7 @@ void world_load_room(GameContext *gc, uint16_t room_id, bool is_interior) {
       npc->px_x = cached_slot->npc_px_x;
       npc->px_y = cached_slot->npc_px_y;
     }
+    snap_npc_y_to_ground(rm->tilemap, npc->px_x, &npc->px_y);
     npc->dir = 1;
     npc->facing = (cached_slot && cached_slot->npc_active) ? cached_slot->npc_facing : 1;
     npc->pause_timer = 0;
@@ -682,6 +711,7 @@ void world_refresh_hostile_on_save(GameContext *gc) {
   int d_max = gc->player.px_x - npc->max_x;
   if (d_max < 0) d_max = -d_max;
   npc->px_x = (d_max >= d_min) ? npc->max_x : npc->min_x;
+  snap_npc_y_to_ground(rm->tilemap, npc->px_x, &npc->px_y);
   npc->dir = (npc->px_x >= gc->player.px_x) ? -1 : 1;
   npc->facing = npc->dir;
   npc->pause_timer = 18;

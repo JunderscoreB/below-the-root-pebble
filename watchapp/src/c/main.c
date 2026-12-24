@@ -2121,11 +2121,12 @@ static void touch_handler(const TouchEvent *event, void *context) {
           try_deploy_shuba(tap_dir);
         } else if (p->motion == PSTATE_JUMPING) {
           // Authentic 1984 BTROOT: you cannot air-steer a jump without a Shuba!
-          // Tapping opposite direction mid-jump (or either L/R while descending) deploys Shuba!
+          // Pulling opposite direction mid-jump (or descending L/R) deploys your Shuba
+          // continuing in the same direction you were jumping (tap L/R again once gliding to turn)!
           bool past_launch = (p->jump_arc_frames <= (uint8_t)(12 + p->jump_hang_frames));
           bool descending = (p->jump_arc_frames <= 6);
           if (descending || (past_launch && tap_dir == -p->facing)) {
-            try_deploy_shuba(tap_dir);
+            try_deploy_shuba(0);
           }
         } else if (p->motion == PSTATE_CLIMBING) {
           // Jump/step off ladder or vine to Left/Right (BTROOT.TXT: hop above ground, step underground)
@@ -2730,7 +2731,35 @@ static void update_npc(void) {
   if (npc->max_x > npc->min_x) {
     if (npc->dir == 0) npc->dir = 1;
     npc->facing = npc->dir;
-    npc->px_x += npc->dir;
+    int old_col = npc->px_x / 8;
+    int next_x = npc->px_x + npc->dir;
+    int next_col = next_x / 8;
+
+    if (next_col != old_col) {
+      // Follow sloped stairs & arched branches (+/- 1 tile) and never walk out into mid-air!
+      int cur_row = npc->px_y / 8;
+      if (cur_row > 0 &&
+          tile_is_solid(room_get_tile(&s_gc->room, next_col, cur_row - 1), false) &&
+          !(cur_row > 1 && tile_is_solid(room_get_tile(&s_gc->room, next_col, cur_row - 2), false))) {
+        npc->px_x = (int16_t)next_x;
+        npc->px_y = (int16_t)((cur_row - 1) * 8);
+      } else if (has_support_at(next_x, npc->px_y, false)) {
+        npc->px_x = (int16_t)next_x;
+      } else if (cur_row + 1 < ROOM_ROWS && has_support_at(next_x, npc->px_y + 8, false)) {
+        npc->px_x = (int16_t)next_x;
+        npc->px_y = (int16_t)((cur_row + 1) * 8);
+      } else {
+        // Reached a cliff edge before bound -> pause & turn around cleanly!
+        npc->dir = (int8_t)(-npc->dir);
+        npc->facing = npc->dir;
+        npc->pause_timer = 14;
+        npc->anim_frame = 0;
+        return;
+      }
+    } else {
+      npc->px_x = (int16_t)next_x;
+    }
+
     if (npc->px_x >= npc->max_x) {
       npc->px_x = npc->max_x;
       npc->dir = -1;
