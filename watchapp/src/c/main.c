@@ -29,6 +29,8 @@
 // Touch timing & smart backlight timeout
 #define LONG_PRESS_MS        500
 #define DOUBLE_TAP_MS        350
+#define PENDING_WALK_MS      240 // Brief delay on idle forward tap so double-tap jumps with zero steps
+#define RAPID_TURN_WINDOW_MS 400 // Rapid opposite-arrow taps: 1-3 turn only, 4th jumps
 #define BTN_DOUBLE_PRESS_MS  350
 #define DRAG_THRESHOLD_PX    8
 #define BACKLIGHT_IDLE_TICKS 450 // ~15 seconds of inactivity before returning to auto-off
@@ -73,6 +75,11 @@ static int16_t s_touch_last_y;
 static bool s_touch_dragged;
 static bool s_long_press_fired;
 static uint32_t s_last_tap_ms;
+static int8_t s_pending_walk_dir;
+static AppTimer *s_pending_walk_timer;
+static uint8_t s_turn_tap_count;
+static int8_t s_turn_tap_dir;
+static uint32_t s_turn_tap_ms;
 static int8_t s_cam_hold_dir;    // -1 while UP held (pan left), +1 while DOWN held (pan right)
 static uint8_t s_cam_hold_ticks;
 static int8_t s_last_cam_btn_dir;
@@ -1918,7 +1925,29 @@ static void perform_up_action(void);
 static void perform_down_action(void);
 static void perform_select_action(void);
 
+static void cancel_pending_walk(void) {
+  if (s_pending_walk_timer) {
+    app_timer_cancel(s_pending_walk_timer);
+    s_pending_walk_timer = NULL;
+  }
+  s_pending_walk_dir = 0;
+}
+
+static void pending_walk_callback(void *context) {
+  s_pending_walk_timer = NULL;
+  int8_t dir = s_pending_walk_dir;
+  s_pending_walk_dir = 0;
+  if (dir == 0 || !s_gc || s_gc->mode != MODE_PLAYING) return;
+  PlayerState *p = &s_gc->player;
+  if (p->motion == PSTATE_IDLE && p->auto_walk_dir == 0 && p->facing == dir) {
+    p->auto_walk_dir = dir;
+    p->is_running = false;
+  }
+}
+
 static void start_player_jump(bool forward) {
+  cancel_pending_walk();
+  s_turn_tap_count = 0;
   PlayerState *p = &s_gc->player;
   // Calibrated to 1984 DOS gameplay (~0.47-0.60s total jump arc at 3 px/f):
   //   2 frames crouch launch (frame 11/13) + 6 frames UP (-3 px/f forward / -4 px/f straight-up)
@@ -1933,6 +1962,7 @@ static void start_player_jump(bool forward) {
   p->jump_hang_frames = hang;
   p->jump_arc_frames = (uint8_t)(14 + hang); // 2 launch + 6 up + hang + 6 down
   p->jumped_forward = forward;
+  p->stop_on_land = false;
   p->fall_accum_px = 0;
   if (s_gc->mode != MODE_DEMO) {
     apply_exertion(5); // Exact BTROOT.EXE 0x10A5 jump exertion
@@ -1942,13 +1972,11 @@ static void start_player_jump(bool forward) {
 }
 
 // Authentic BTROOT.EXE 0x0F3E..0x0F53 Shuba deploy rules:
-// Must carry Shuba, NOT tumbling from a mid-air wall bonk, and either:
-//  - pure falling >= 2 tiles (16px), OR
-//  - descending / reversing mid-jump (cancels remaining jump arc into Shuba glide!)
+// Must carry Shuba, NOT tumbling from a mid-air wall bonk, and ONLY while
+// falling >= SHUBA_MIN_FALL_PX (never during a normal jump arc!).
 static void try_deploy_shuba(int8_t dir_override) {
   PlayerState *p = &s_gc->player;
-  bool from_jump = (p->motion == PSTATE_JUMPING);
-  if ((p->motion != PSTATE_FALLING && !from_jump) || p->shuba_deployed) return;
+  if (p->motion != PSTATE_FALLING || p->shuba_deployed) return;
   if (!player_carries_item(ITEM_SHUBA)) {
     audio_play_sfx(SFX_ERROR);
     set_console("You don't have a Shuba!");
@@ -1958,9 +1986,11 @@ static void try_deploy_shuba(int8_t dir_override) {
     set_console("You're tumbling from that impact!");
     return;
   }
-  if (!from_jump && p->fall_accum_px < SHUBA_MIN_FALL_PX) {
+  if (p->fall_accum_px < SHUBA_MIN_FALL_PX) {
     return; // Exact BTROOT.EXE 0x0F3E: must fall at least 2 tiles before Shuba catches air
   }
+  cancel_pending_walk();
+  s_turn_tap_count = 0;
   p->shuba_deployed = true;
   if (dir_override != 0) {
     p->facing = dir_override;
@@ -1971,6 +2001,7 @@ static void try_deploy_shuba(int8_t dir_override) {
   p->jump_arc_frames = 0;
   p->jump_hang_frames = 0;
   p->jumped_forward = false;
+  p->stop_on_land = false;
   p->motion = PSTATE_GLIDING;
   p->vy = GLIDE_VY_Q;
   p->y_sub = 0;
@@ -2110,9 +2141,13 @@ static void touch_handler(const TouchEvent *event, void *context) {
       if (p->motion == PSTATE_HURT) break;
 
       if (event->y < TOUCH_TOP_Y) {
+        cancel_pending_walk();
+        s_turn_tap_count = 0;
         s_gc->cam_manual = false;
         perform_up_action();
       } else if (event->y >= TOUCH_BOT_Y && event->x >= TOUCH_LEFT_X && event->x <= TOUCH_RIGHT_X) {
+        cancel_pending_walk();
+        s_turn_tap_count = 0;
         s_gc->cam_manual = false;
         perform_down_action();
       } else if (event->x < TOUCH_LEFT_X || event->x > TOUCH_RIGHT_X) {
@@ -2120,22 +2155,27 @@ static void touch_handler(const TouchEvent *event, void *context) {
         int8_t tap_dir = (event->x < TOUCH_LEFT_X) ? -1 : 1;
 
         if (p->motion == PSTATE_GLIDING) {
+          cancel_pending_walk();
+          s_turn_tap_count = 0;
           // Already gliding with Shuba -> steer glide left/right
           p->facing = tap_dir;
           p->auto_walk_dir = tap_dir;
         } else if (p->motion == PSTATE_FALLING) {
-          // Pure falling -> deploy Shuba gliding in tap_dir (never air-steer without Shuba!)
+          cancel_pending_walk();
+          s_turn_tap_count = 0;
+          // Pure falling (>= SHUBA_MIN_FALL_PX) -> deploy Shuba gliding in tap_dir
           try_deploy_shuba(tap_dir);
         } else if (p->motion == PSTATE_JUMPING) {
-          // Authentic 1984 BTROOT: you cannot air-steer a jump without a Shuba!
-          // Pulling opposite direction mid-jump (or descending L/R) deploys your Shuba
-          // continuing in the same direction you were jumping (tap L/R again once gliding to turn)!
-          bool past_launch = (p->jump_arc_frames <= (uint8_t)(12 + p->jump_hang_frames));
-          bool descending = (p->jump_arc_frames <= 6);
-          if (descending || (past_launch && tap_dir == -p->facing)) {
-            try_deploy_shuba(0);
+          cancel_pending_walk();
+          s_turn_tap_count = 0;
+          // Authentic 1984 BTROOT: pressing opposite direction mid-jump does NOT deploy Shuba
+          // and does NOT air-steer — instead, the quester stops standing upon landing!
+          if (tap_dir == -p->facing) {
+            p->stop_on_land = true;
           }
         } else if (p->motion == PSTATE_CLIMBING) {
+          cancel_pending_walk();
+          s_turn_tap_count = 0;
           // Jump/step off ladder or vine to Left/Right (BTROOT.TXT: hop above ground, step underground)
           p->climb_dir = 0;
           p->facing = tap_dir;
@@ -2149,6 +2189,8 @@ static void touch_handler(const TouchEvent *event, void *context) {
             p->vy = 0;
           }
         } else if (p->motion == PSTATE_CROUCHING) {
+          cancel_pending_walk();
+          s_turn_tap_count = 0;
           // Crawling left/right; tapping opposite stops crawl; idle opposite turns around first
           if (p->auto_walk_dir == -tap_dir) {
             p->auto_walk_dir = 0;
@@ -2162,26 +2204,60 @@ static void touch_handler(const TouchEvent *event, void *context) {
         } else {
           // Standing or Walking/Running on ground:
           if (p->auto_walk_dir == tap_dir) {
-            // Tapping FORWARD while already walking/running -> JUMP!
+            // Tapping FORWARD while already walking/running -> JUMP immediately!
+            cancel_pending_walk();
+            s_turn_tap_count = 0;
             p->facing = tap_dir;
             start_player_jump(true);
           } else if (p->auto_walk_dir == -tap_dir) {
             // Tapping OPPOSITE direction while moving -> STOP (authentic 1984 control!)
+            cancel_pending_walk();
+            s_turn_tap_count = 0;
             p->auto_walk_dir = 0;
             p->is_running = false;
-          } else if (p->facing != tap_dir) {
-            // Standing idle facing the other way -> turn around in place first;
-            // next tap in this direction starts walking (exact 1984 BTROOT behavior!)
+          } else if (s_pending_walk_dir == tap_dir) {
+            // Quick 2nd tap in the facing direction BEFORE the walk timer fires ->
+            // JUMP IMMEDIATELY with zero steps taken!
+            cancel_pending_walk();
+            s_turn_tap_count = 0;
             p->facing = tap_dir;
-            p->sprite_frame = (tap_dir < 0) ? 0 : 3;
-          } else {
-            // Standing idle already facing tap_dir -> start walking!
             p->auto_walk_dir = tap_dir;
             p->is_running = false;
+            start_player_jump(true);
+          } else if (p->facing != tap_dir) {
+            // Standing idle facing opposite direction -> turn around in place first!
+            // Rapid presses 1..3 just turn/hold facing; 4th rapid press jumps.
+            cancel_pending_walk();
             p->facing = tap_dir;
+            p->sprite_frame = (tap_dir < 0) ? 0 : 3;
+            s_turn_tap_dir = tap_dir;
+            s_turn_tap_count = 1;
+            s_turn_tap_ms = t_now;
+          } else if (s_turn_tap_count > 0 && s_turn_tap_dir == tap_dir &&
+                     (t_now - s_turn_tap_ms) < RAPID_TURN_WINDOW_MS) {
+            // Continued rapid presses right after turning around:
+            // Press 2 & 3 stay facing tap_dir; Press 4 jumps!
+            cancel_pending_walk();
+            s_turn_tap_ms = t_now;
+            s_turn_tap_count++;
+            if (s_turn_tap_count >= 4) {
+              s_turn_tap_count = 0;
+              p->auto_walk_dir = tap_dir;
+              p->is_running = false;
+              start_player_jump(true);
+            }
+          } else {
+            // Normal single tap while idle facing tap_dir: wait briefly (PENDING_WALK_MS)
+            // so a quick 2nd tap jumps immediately without taking a step first!
+            s_turn_tap_count = 0;
+            cancel_pending_walk();
+            s_pending_walk_dir = tap_dir;
+            s_pending_walk_timer = app_timer_register(PENDING_WALK_MS, pending_walk_callback, NULL);
           }
         }
       } else {
+        cancel_pending_walk();
+        s_turn_tap_count = 0;
         if (p->motion == PSTATE_JUMPING) {
           // Authentic 1984 BTROOT: cannot deploy Shuba mid-jump (only once falling!)
         } else if (p->motion == PSTATE_FALLING || p->motion == PSTATE_GLIDING) {
@@ -3177,13 +3253,15 @@ static void update_player(void) {
           int fall_dist = p->fall_accum_px;
           bool landed_with_shuba = p->shuba_deployed;
           bool had_air_bonk = p->bonked_in_air;
-          bool auto_run = p->jumped_forward && (fall_dist <= 16) && (p->auto_walk_dir != 0);
+          bool stop_on_land = p->stop_on_land;
+          bool auto_run = p->jumped_forward && !stop_on_land && (fall_dist <= 16) && (p->auto_walk_dir != 0);
           p->vy = 0;
           p->y_sub = 0;
           p->glide_x_sub = 0;
           p->jump_arc_frames = 0;
           p->jump_hang_frames = 0;
           p->jumped_forward = false;
+          p->stop_on_land = false;
           p->fall_accum_px = 0;
           p->bonked_in_air = false;
           if (landed_with_shuba) {
@@ -3225,7 +3303,7 @@ static void update_player(void) {
             if (auto_run) {
               p->is_running = true;
               p->motion = PSTATE_WALKING;
-            } else if (p->motion == PSTATE_FALLING) {
+            } else if (stop_on_land || p->motion == PSTATE_FALLING) {
               p->auto_walk_dir = 0;
               p->is_running = false;
               p->motion = PSTATE_IDLE;
@@ -4179,6 +4257,7 @@ static void main_window_unload(Window *window) {
   audio_deinit();
   release_backlight();
   cancel_long_press();
+  cancel_pending_walk();
   if (s_game_timer) {
     app_timer_cancel(s_game_timer);
     s_game_timer = NULL;

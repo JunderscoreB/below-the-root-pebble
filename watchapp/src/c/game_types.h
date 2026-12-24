@@ -162,6 +162,7 @@ typedef struct {
   uint8_t jump_arc_frames;   // remaining frames of horizontal jump arc before straight drop
   uint8_t jump_hang_frames;  // stamina-scaled peak hang frames (BTROOT.EXE 0x12AA)
   bool jumped_forward;       // true when player jumped horizontally -> auto-run on landing
+  bool stop_on_land;         // true when opposite dir pressed mid-jump -> stop standing on landing
   uint8_t hurt_timer;        // countdown frames in PSTATE_HURT (rubbing head + stars)
   bool bonked_in_air;        // hit a wall/bush mid-jump -> rub head on landing
   bool has_shuba;
