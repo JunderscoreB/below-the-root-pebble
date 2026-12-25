@@ -1963,9 +1963,9 @@ static void start_player_jump(bool forward) {
   cancel_pending_walk();
   s_turn_tap_count = 0;
   PlayerState *p = &s_gc->player;
-  // Calibrated to 1984 DOS gameplay (~0.47-0.60s total jump arc at 3 px/f):
-  //   2 frames crouch launch (frame 11/13) + 6 frames UP (-3 px/f forward / -4 px/f straight-up)
-  //   + hang frames FLAT (0/2/4) + 6 frames DOWN (+3 px/f)
+  // Calibrated to exact 1984 DOS 2-tile (16px) peak jump height:
+  //   2 frames crouch launch (frame 11/13) + 6 frames parabolic rise (-3,-3,-3,-3,-2,-2 = -16px)
+  //   + hang frames FLAT (0/2/4 by stamina) + 6 frames descent (+2,+2,+3,+3,+3,+3 = +16px)
   //   Total forward distance: <20 stam -> 36px (4.5 tiles), 20..29 -> 42px (5.25 tiles), 30+ -> 48px (6 tiles).
   uint8_t hang = (s_gc->stats.stamina >= 30) ? 4 :
                  (s_gc->stats.stamina >= 20) ? 2 : 0;
@@ -3183,30 +3183,6 @@ static void update_player(void) {
         p->sprite_frame = (p->facing < 0) ? 0 : 3;
         audio_play_sfx(SFX_LAND_SOFT);
         return;
-      } else if (p->motion == PSTATE_JUMPING &&
-                 p->jump_arc_frames <= (uint8_t)(6 + p->jump_hang_frames) &&
-                 hit_feet && !hit_step) {
-        // Exact BTROOT.EXE 0x0FBA / 0x105A: peak hang & descent of jump land cleanly onto stairs!
-        p->px_y = (int16_t)(feet_row * 8);
-        bool auto_run = p->jumped_forward && (p->auto_walk_dir != 0);
-        p->vy = 0;
-        p->y_sub = 0;
-        p->jump_arc_frames = 0;
-        p->jump_hang_frames = 0;
-        p->jumped_forward = false;
-        p->fall_accum_px = 0;
-        p->bonked_in_air = false;
-        audio_play_sfx(SFX_LAND_SOFT);
-        if (auto_run) {
-          p->is_running = true;
-          p->motion = PSTATE_WALKING;
-        } else {
-          p->motion = (p->auto_walk_dir != 0) ? PSTATE_WALKING : PSTATE_IDLE;
-        }
-        if (p->px_y <= 0) {
-          try_vertical_room_transition(-1);
-          return;
-        }
       }
     }
   }
@@ -3252,20 +3228,21 @@ static void update_player(void) {
       dy = p->y_sub / 4;
       p->y_sub -= dy * 4;
     } else if (p->motion == PSTATE_JUMPING && p->jump_arc_frames > 0) {
-      // Calibrated 1984 DOS piecewise jump vertical step:
+      // Exact 1984 DOS 2-tile (16px) piecewise jump vertical curve:
       //   rem > 12 + hang : 2-frame crouch launch (0 px/f)
-      //   rem > 6 + hang  : 6-frame smooth rise (-3 px/f forward = 18px; -4 px/f vertical = 24px)
+      //   rem > 6 + hang  : 6-frame parabolic rise (-3,-3,-3,-3,-2,-2 = -16px = 2 tiles)
       //   rem > 6         : flat peak hang (0 px/f, 0/2/4 frames by stamina)
-      //   rem 1..6        : 6-frame smooth descent (+3 px/f)
+      //   rem 1..6        : 6-frame parabolic descent (+2,+2,+3,+3,+3,+3 = +16px)
       uint8_t rem = p->jump_arc_frames;
       if (rem > (uint8_t)(12 + p->jump_hang_frames)) {
         dy = 0;
       } else if (rem > (uint8_t)(6 + p->jump_hang_frames)) {
-        dy = p->jumped_forward ? -3 : -4;
+        uint8_t step = (uint8_t)(rem - (6 + p->jump_hang_frames));
+        dy = (step <= 2) ? -2 : -3;
       } else if (rem > 6) {
         dy = 0;
       } else {
-        dy = p->jumped_forward ? 3 : 4;
+        dy = (rem >= 5) ? 2 : 3;
       }
       p->jump_arc_frames--;
       p->y_sub = 0;
@@ -3376,6 +3353,10 @@ static void update_player(void) {
               p->motion = PSTATE_IDLE;
             } else {
               p->motion = (p->auto_walk_dir != 0) ? PSTATE_WALKING : PSTATE_IDLE;
+            }
+            if (p->px_y <= 0) {
+              try_vertical_room_transition(-1);
+              return;
             }
           }
           break;
