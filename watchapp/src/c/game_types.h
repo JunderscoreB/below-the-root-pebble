@@ -277,6 +277,7 @@ typedef struct {
   bool debug_noclip;         // Debug toggle: walk through walls, barriers & locked doors
   bool debug_god_mode;       // Debug toggle: never hungry/tired & zero health/stamina loss when hurt
   bool debug_no_sentries;    // Debug toggle: disable hostile Salaat/Nekom sentry kidnaps & attacks
+  bool debug_air_vine_grab;  // Debug toggle: allow UP/DOWN to grab vines/ladders in mid-air
   bool is_sample_quest;      // True when running full 1984 Sample Quest preview
   uint8_t console_page;
   uint8_t console_page_count;

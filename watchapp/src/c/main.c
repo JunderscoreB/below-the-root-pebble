@@ -2333,12 +2333,14 @@ static void perform_up_action(void) {
     return;
   }
 
-  // Continuous climbing UP on vine/rope (only when vine extends at/above feet!)
+  // Continuous climbing UP on vine/rope (authentic 1984: no mid-air snagging unless Debug option enabled!)
+  bool can_grab_climb = s_gc->debug_air_vine_grab ||
+                        (p->motion != PSTATE_JUMPING && p->motion != PSTATE_GLIDING && p->motion != PSTATE_FALLING);
   int vine_cx = 0;
   int col = p->px_x / 8;
   int row_above = (p->px_y - 4) / 8;
   uint8_t t_up = room_get_tile(&s_gc->room, col, row_above);
-  if (p->motion == PSTATE_CLIMBING || tile_is_climbable(t_up)) {
+  if (p->motion == PSTATE_CLIMBING || (can_grab_climb && tile_is_climbable(t_up))) {
     if (p->motion == PSTATE_CLIMBING && p->climb_dir == -1) {
       p->climb_dir = 0; // Pause on vine
     } else {
@@ -2355,6 +2357,14 @@ static void perform_up_action(void) {
       p->is_running = false;
       p->shuba_deployed = false;
       p->vy = 0;
+      p->y_sub = 0;
+      p->glide_x_sub = 0;
+      p->jump_arc_frames = 0;
+      p->jump_hang_frames = 0;
+      p->jumped_forward = false;
+      p->stop_on_land = false;
+      p->fall_accum_px = 0;
+      p->bonked_in_air = false;
     }
     return;
   }
@@ -2369,12 +2379,14 @@ static void perform_down_action(void) {
   PlayerState *p = &s_gc->player;
   if (p->motion == PSTATE_HURT) return;
 
-  // Continuous climbing DOWN on vine/rope (only when climbable tile extends at/below feet!)
+  // Continuous climbing DOWN on vine/rope (authentic 1984: no mid-air snagging unless Debug option enabled!)
+  bool can_grab_climb = s_gc->debug_air_vine_grab ||
+                        (p->motion != PSTATE_JUMPING && p->motion != PSTATE_GLIDING && p->motion != PSTATE_FALLING);
   int vine_cx = 0;
   int col = p->px_x / 8;
   int row_below = p->px_y / 8;
   uint8_t t_down = room_get_tile(&s_gc->room, col, row_below);
-  if (p->motion == PSTATE_CLIMBING || tile_is_climbable(t_down)) {
+  if (p->motion == PSTATE_CLIMBING || (can_grab_climb && tile_is_climbable(t_down))) {
     if (p->motion == PSTATE_CLIMBING && p->climb_dir == 1) {
       p->climb_dir = 0; // Pause on vine
     } else {
@@ -2391,6 +2403,14 @@ static void perform_down_action(void) {
       p->is_running = false;
       p->shuba_deployed = false;
       p->vy = 0;
+      p->y_sub = 0;
+      p->glide_x_sub = 0;
+      p->jump_arc_frames = 0;
+      p->jump_hang_frames = 0;
+      p->jumped_forward = false;
+      p->stop_on_land = false;
+      p->fall_accum_px = 0;
+      p->bonked_in_air = false;
     }
     return;
   }

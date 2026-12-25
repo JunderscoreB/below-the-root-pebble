@@ -51,6 +51,7 @@ enum {
   DBG_NEXT_TIME       = 0xF5,
   DBG_TOGGLE_GOD      = 0xF6,
   DBG_TOGGLE_SENTRIES = 0xF7,
+  DBG_TOGGLE_AIR_GRAB = 0xF8,
   DBG_SKILL_BASE      = 0xE0, // 0xE0..0xE5 -> Individual spirit skill toggles
   DBG_TIME_BASE       = 0xD0, // 0xD0..0xD7 -> Direct time-of-day selection (0..7)
 };
@@ -449,6 +450,9 @@ static void build_debug_entries(void) {
   add_row("Sentries (Kidnap)",
           s_gc->debug_no_sentries ? "OFF (No Salaat/Nekom sentries)" : "ON (Normal sentry patrols)",
           RPG_ACT_RESUME, DBG_TOGGLE_SENTRIES, false);
+  add_row("Mid-Air Vine Grab",
+          s_gc->debug_air_vine_grab ? "ON (Can snag vines mid-jump/fall)" : "OFF (Authentic 1984 behavior)",
+          RPG_ACT_RESUME, DBG_TOGGLE_AIR_GRAB, false);
   add_row("No-Clip Walls",
           s_gc->debug_noclip ? "ON (Walk thru walls & locks)" : "OFF (Normal collision)",
           RPG_ACT_RESUME, DBG_TOGGLE_NOCLIP, false);
@@ -827,6 +831,8 @@ static void trigger_entry(int idx, bool is_drop) {
     } else if (cmd == DBG_TOGGLE_SENTRIES) {
       s_gc->debug_no_sentries = !s_gc->debug_no_sentries;
       world_refresh_ephemeral_npcs(s_gc);
+    } else if (cmd == DBG_TOGGLE_AIR_GRAB) {
+      s_gc->debug_air_vine_grab = !s_gc->debug_air_vine_grab;
     } else if (cmd == DBG_TOGGLE_NOCLIP) {
       s_gc->debug_noclip = !s_gc->debug_noclip;
     } else if (cmd == DBG_FULL_STATS) {
