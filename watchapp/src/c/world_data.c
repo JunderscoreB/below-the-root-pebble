@@ -54,11 +54,57 @@ void world_load_quester_sprites(GameContext *gc, uint8_t quester_id) {
   resource_load_byte_range(h, offset, gc->quester_sprites, QUESTER_FRAMES * SPRITE_SIZE);
 }
 
+// Scrub stray disconnected upper-row artifacts (e.g. leftover 0x03 fill in Apple II snake/spider)
+// separated from the animal sprite body by >= 5 blank rows.
+static void scrub_creature_upper_artifact(uint8_t *spr64) {
+  bool seen_body = false;
+  int blank_run = 0;
+  for (int gr = 41; gr >= 0; gr--) {
+    int half = (gr < 21) ? 0 : 1;
+    int row = (half == 0) ? gr : (gr - 21);
+    int base_n = half * 64 + row * 3;
+    bool row_nz = false;
+    for (int col = 0; col < 3; col++) {
+      int nidx = base_n + col;
+      uint8_t bv = spr64[nidx >> 1];
+      uint8_t nib = (nidx & 1) ? (bv & 0x0F) : ((bv >> 4) & 0x0F);
+      if (nib != 0) {
+        row_nz = true;
+        break;
+      }
+    }
+    if (row_nz) {
+      seen_body = true;
+      blank_run = 0;
+    } else if (seen_body) {
+      blank_run++;
+      if (blank_run >= 5) {
+        for (int cr = 0; cr <= gr; cr++) {
+          int ch = (cr < 21) ? 0 : 1;
+          int crow = (ch == 0) ? cr : (cr - 21);
+          int cbase = ch * 64 + crow * 3;
+          for (int col = 0; col < 3; col++) {
+            int cn = cbase + col;
+            if (cn & 1) spr64[cn >> 1] &= 0xF0;
+            else spr64[cn >> 1] &= 0x0F;
+          }
+        }
+        break;
+      }
+    }
+  }
+}
+
 static void load_npc_sprites(NpcState *npc, uint8_t sprite_type) {
   if (sprite_type > 10) sprite_type = 0;
   uint32_t sprite_idx = 1 + (uint32_t)sprite_type * 3;
   ResHandle h = resource_get_handle(RESOURCE_ID_SPRITES_BIN);
   resource_load_byte_range(h, sprite_idx * SPRITE_SIZE, npc->frames, NPC_FRAMES * SPRITE_SIZE);
+  if (sprite_type >= 6 && sprite_type <= 9) {
+    for (int f = 0; f < NPC_FRAMES; f++) {
+      scrub_creature_upper_artifact(&npc->frames[f * SPRITE_SIZE]);
+    }
+  }
 }
 
 void world_get_quester_start(uint8_t quester_id, uint16_t *out_room,
@@ -542,6 +588,9 @@ static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_id
     uint32_t sprite_idx = 1 + (uint32_t)sprite_type * 3;
     ResHandle spr_h = resource_get_handle(RESOURCE_ID_SPRITES_BIN);
     resource_load_byte_range(spr_h, sprite_idx * SPRITE_SIZE, slot->npc_frame0, SPRITE_SIZE);
+    if (sprite_type >= 6 && sprite_type <= 9) {
+      scrub_creature_upper_artifact(slot->npc_frame0);
+    }
   } else {
     slot->npc_active = false;
   }

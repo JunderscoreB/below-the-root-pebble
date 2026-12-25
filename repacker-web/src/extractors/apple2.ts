@@ -258,6 +258,57 @@ export function convertSprite128To64(spr128: Uint8Array, lsbFirst: boolean): Uin
   return out;
 }
 
+/**
+ * Scrub stray disconnected artifact rows (e.g. leftover 0x03 vertical fill lines in rows 9..25
+ * of Apple II GAME2 snake frame #26 and spider frame #28) separated from the main sprite body
+ * by >= 5 completely blank rows.
+ */
+export function scrubDisconnectedUpperArtifact(spr64: Uint8Array): Uint8Array {
+  let seenBody = false;
+  let blankRun = 0;
+
+  for (let gr = 41; gr >= 0; gr--) {
+    const half = gr < 21 ? 0 : 1;
+    const row = half === 0 ? gr : gr - 21;
+    const baseN = half * 64 + row * 3;
+    let rowNonZero = false;
+    for (let col = 0; col < 3; col++) {
+      const nidx = baseN + col;
+      const bv = spr64[nidx >> 1];
+      const nib = (nidx & 1) ? (bv & 0x0f) : ((bv >> 4) & 0x0f);
+      if (nib !== 0) {
+        rowNonZero = true;
+        break;
+      }
+    }
+
+    if (rowNonZero) {
+      seenBody = true;
+      blankRun = 0;
+    } else if (seenBody) {
+      blankRun++;
+      if (blankRun >= 5) {
+        for (let cr = 0; cr <= gr; cr++) {
+          const ch = cr < 21 ? 0 : 1;
+          const crow = ch === 0 ? cr : cr - 21;
+          const cbase = ch * 64 + crow * 3;
+          for (let col = 0; col < 3; col++) {
+            const cn = cbase + col;
+            if (cn & 1) {
+              spr64[cn >> 1] &= 0xf0;
+            } else {
+              spr64[cn >> 1] &= 0x0f;
+            }
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  return spr64;
+}
+
 function stripHiBitAscii(bytes: Uint8Array): string {
   let out = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -444,7 +495,7 @@ export const apple2Extractor: GameExtractor = {
     const spritesBin = new Uint8Array(159 * 64);
     for (let i = 0; i < 34; i++) {
       const spr128 = ram.subarray(0x8500 + i * 128, 0x8500 + (i + 1) * 128);
-      spritesBin.set(convertSprite128To64(spr128, true), i * 64);
+      spritesBin.set(scrubDisconnectedUpperArtifact(convertSprite128To64(spr128, true)), i * 64);
     }
     for (let q = 0; q < 5; q++) {
       const trkBase = (5 + q) * 4096;

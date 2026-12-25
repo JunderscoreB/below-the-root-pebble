@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
+import { convertSprite128To64, scrubDisconnectedUpperArtifact } from '../src/extractors/apple2';
 import { detectGameFormat, extractGameAssets } from '../src/extractors/index';
 import type { InputFile } from '../src/core/types';
 
@@ -229,5 +230,33 @@ describe('Apple II extractor — parity against out-of-git .dsk pair (local only
     expect(Array.from(bundle.resources.IMAGE_MENU_ICON.subarray(0, 8))).toEqual([
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
+
+    // Ensure snake (#25..#27) and spider (#28..#30) frames have no stray upper-row vertical-line artifacts
+    const spr = bundle.resources.SPRITES_BIN;
+    for (const idx of [25, 26, 27, 28, 29, 30]) {
+      const topHalfNonZero = spr.subarray(idx * 64, idx * 64 + 32).some((b) => b !== 0);
+      expect(topHalfNonZero, `Apple II sprite #${idx} top half should be blank`).toBe(false);
+    }
+  });
+
+  it('scrubs disconnected upper 0x03 vertical-line artifacts while preserving normal hurt stars', () => {
+    // Replicate Apple II snake #26 pattern: 0x03 vertical stripes in rows 11..23, 9 blank rows, body at 33..41
+    const spr128 = new Uint8Array(128);
+    spr128.fill(0x03, 33, 71);
+    spr128.fill(0xff, 99, 126);
+    const cleaned = scrubDisconnectedUpperArtifact(convertSprite128To64(spr128, true));
+    expect(cleaned.subarray(0, 32).some((b) => b !== 0)).toBe(false);
+    expect(cleaned.subarray(32, 36).some((b) => b !== 0)).toBe(false); // rows 21..23 cleared too
+    expect(cleaned.subarray(50, 62).some((b) => b !== 0)).toBe(true); // body intact
+
+    // Hurt stars separated by only 3 blank rows (rows 15..16 stars, 17..19 blank, 20..41 body) stay intact
+    const hurtSpr = new Uint8Array(128);
+    hurtSpr.fill(0x18, 15 * 3, 17 * 3);
+    hurtSpr.fill(0x7e, 20 * 3, 63);
+    hurtSpr.fill(0x7e, 64, 126);
+    const untouched = convertSprite128To64(hurtSpr, true);
+    const before = untouched.slice();
+    scrubDisconnectedUpperArtifact(untouched);
+    expect(Buffer.from(untouched).equals(Buffer.from(before))).toBe(true);
   });
 });
