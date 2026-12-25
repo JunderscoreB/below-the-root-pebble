@@ -345,6 +345,8 @@ static void render_hud(const GameContext *gc, GContext *ctx) {
     tag = "LOOK";
   } else if (gc->debug_noclip) {
     tag = "NOCLIP";
+  } else if (gc->debug_god_mode) {
+    tag = "GOD MODE";
   } else if (gc->player.auto_walk_dir < 0) {
     tag = gc->player.is_running ? "<< RUN" : "< WALK";
   } else if (gc->player.auto_walk_dir > 0) {

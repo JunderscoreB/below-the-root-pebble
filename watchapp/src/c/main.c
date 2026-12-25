@@ -344,7 +344,7 @@ static bool has_landing_at(int px_x, int px_y, bool solid_only) {
 
 // Authentic BTROOT.EXE 0x1714..0x1762 exertion drain (jumps=5, climbs=1/tile, hard falls=64)
 static void apply_exertion(uint8_t cost) {
-  if (s_gc->debug_noclip || cost == 0) return;
+  if (s_gc->debug_noclip || s_gc->debug_god_mode || cost == 0) return;
   RpgStats *st = &s_gc->stats;
   if (cost > st->exertion) {
     st->exertion = (uint8_t)(st->exertion - cost);
@@ -436,11 +436,11 @@ static void try_start_resting(void) {
 
   // 3. Dishonest inhabitant nid traps (BTROOT.EXE 0x6A33..0x6A6E): rob or kidnap!
   uint8_t lf = s_gc->room.lock_flag;
-  if (lf == 0x21) {
+  if (!s_gc->debug_no_sentries && lf == 0x21) {
     handle_hostile_encounter(0xE0); // Kidnapped by D'ol Salaat -> Int 0x01C
     return;
   }
-  if (lf == 0x23) {
+  if (!s_gc->debug_no_sentries && lf == 0x23) {
     handle_hostile_encounter(0xE2); // Kidnapped by D'ol Nekom -> Int 0x03B
     return;
   }
@@ -483,7 +483,7 @@ static void try_start_resting(void) {
 
 static void trigger_hurt_bonk(const char *msg, uint8_t duration, uint8_t stamina_dmg) {
   PlayerState *p = &s_gc->player;
-  if (stamina_dmg > 0 && s_gc->stats.stamina > 1) {
+  if (!s_gc->debug_god_mode && stamina_dmg > 0 && s_gc->stats.stamina > 1) {
     s_gc->stats.stamina = (s_gc->stats.stamina > stamina_dmg) ?
                           (s_gc->stats.stamina - stamina_dmg) : 1;
   }
@@ -1466,7 +1466,9 @@ static void use_inventory_item(uint8_t inv_idx) {
         vibes_short_pulse();
       } else {
         // Exact BTROOT.EXE 0x3198..0x31C9: Kindar do not eat meat -> drains 12 Spirit!
-        st->spirit = (st->spirit > 12) ? (uint8_t)(st->spirit - 12) : 0;
+        if (!s_gc->debug_god_mode) {
+          st->spirit = (st->spirit > 12) ? (uint8_t)(st->spirit - 12) : 0;
+        }
         set_console("THE LAPAN HAS A STRANGE TASTE! (Spirit drained)");
         vibes_double_pulse();
         audio_play_sfx(SFX_ERROR);
@@ -1481,8 +1483,10 @@ static void use_inventory_item(uint8_t inv_idx) {
       break;
     case ITEM_WISSENBERRY:
       // Exact BTROOT.EXE 0x3218..0x3242: Wissenberries are a dizzying drug (offer to Guard 0x34, don't eat!)
-      st->spirit = (st->spirit > 16) ? (uint8_t)(st->spirit - 16) : 0;
-      st->rest = (st->rest > 2) ? (uint8_t)(st->rest - 2) : 0;
+      if (!s_gc->debug_god_mode) {
+        st->spirit = (st->spirit > 16) ? (uint8_t)(st->spirit - 16) : 0;
+        st->rest = (st->rest > 2) ? (uint8_t)(st->rest - 2) : 0;
+      }
       world_remove_inventory_item(s_gc, inv_idx);
       set_console("THE BERRIES MAKE YOU DIZZY! (Spirit & Rest drained)");
       vibes_double_pulse();
@@ -2721,6 +2725,13 @@ static void advance_world_clock(void) {
   }
 
   // Exact BTROOT.EXE 0x338E period tick: food--, rest-- (unless resting), spirit += 5
+  if (s_gc->debug_god_mode) {
+    st->food = st->food_max;
+    st->rest = st->rest_max;
+    st->stamina = st->stamina_max;
+    st->spirit = st->spirit_max;
+    return;
+  }
   if (st->food > 0) st->food--;
   if (s_gc->mode != MODE_RESTING && st->rest > 0) st->rest--;
   uint8_t new_sp = (uint8_t)(st->spirit + 5);
@@ -2809,7 +2820,8 @@ static void update_npc(void) {
   int abs_dx = (dx < 0) ? -dx : dx;
   int dy = s_gc->player.px_y - npc->px_y;
   int abs_dy = (dy < 0) ? -dy : dy;
-  bool hostile = (s_gc->mode == MODE_PLAYING) && ((s_gc->room.lock_flag & 0xF0) == 0xE0);
+  bool hostile = (s_gc->mode == MODE_PLAYING) && !s_gc->debug_no_sentries &&
+                 ((s_gc->room.lock_flag & 0xF0) == 0xE0);
   bool is_creature = (s_gc->mode == MODE_PLAYING) && (npc->sprite_type == 8 || npc->sprite_type == 9); // snake / spider
 
   // 1. Hostile Salaat / Nekom patrol (BTROOT.EXE 0x70D5): kidnaps or attacks on contact!
@@ -3306,7 +3318,7 @@ static void update_player(void) {
             apply_exertion(64);
             // Authentic BTROOT.EXE 0x136E..0x137F: 1-in-16 chance (rand_byte >= 0xF0) your Shuba tears!
             bool shuba_tore = false;
-            if (p->has_shuba && ((rand() & 0xFF) >= 0xF0)) {
+            if (p->has_shuba && !s_gc->debug_god_mode && ((rand() & 0xFF) >= 0xF0)) {
               for (int i = (int)s_gc->stats.inventory_count - 1; i >= 0; i--) {
                 if (s_gc->stats.inventory[i] == ITEM_SHUBA) {
                   world_remove_inventory_item(s_gc, (uint8_t)i);

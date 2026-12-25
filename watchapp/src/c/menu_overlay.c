@@ -43,14 +43,16 @@ typedef enum {
 } ItemPickMode;
 
 enum {
-  DBG_TOGGLE_NOCLIP = 0xF0,
-  DBG_FULL_STATS    = 0xF1,
-  DBG_CLEAR_INV     = 0xF2,
-  DBG_NEXT_SONG     = 0xF3,
-  DBG_CLOSE         = 0xF4,
-  DBG_NEXT_TIME     = 0xF5,
-  DBG_SKILL_BASE    = 0xE0, // 0xE0..0xE5 -> Individual spirit skill toggles
-  DBG_TIME_BASE     = 0xD0, // 0xD0..0xD7 -> Direct time-of-day selection (0..7)
+  DBG_TOGGLE_NOCLIP   = 0xF0,
+  DBG_FULL_STATS      = 0xF1,
+  DBG_CLEAR_INV       = 0xF2,
+  DBG_NEXT_SONG       = 0xF3,
+  DBG_CLOSE           = 0xF4,
+  DBG_NEXT_TIME       = 0xF5,
+  DBG_TOGGLE_GOD      = 0xF6,
+  DBG_TOGGLE_SENTRIES = 0xF7,
+  DBG_SKILL_BASE      = 0xE0, // 0xE0..0xE5 -> Individual spirit skill toggles
+  DBG_TIME_BASE       = 0xD0, // 0xD0..0xD7 -> Direct time-of-day selection (0..7)
 };
 
 static uint8_t s_jukebox_song = 0;
@@ -73,7 +75,7 @@ typedef struct {
   char sub[96];
 } MenuEntry;
 
-#define MAX_MENU_ENTRIES 44
+#define MAX_MENU_ENTRIES 48
 
 static Window *s_win;
 static Layer *s_layer;
@@ -397,7 +399,9 @@ static void build_rpg_entries(void) {
   }
   snprintf(buf1, sizeof(buf1), "Source: %s", world_source_platform_name());
   add_row(buf1, "1984 repacked assets (v0.9b)", RPG_ACT_RESUME, 0, false);
-  add_row("Debug Tools", s_gc->debug_noclip ? "No-Clip: ON | Give Items" : "Give Items & No-Clip",
+  add_row("Debug Tools",
+          s_gc->debug_god_mode ? "God Mode: ON" :
+          (s_gc->debug_noclip ? "No-Clip: ON | Give Items" : "God Mode, Sentries, Items"),
           RPG_ACT_DEBUG_MENU, 0, false);
   add_row("Quit (Save Snapshot)", "Auto-saves Exit Snapshot & exits", RPG_ACT_QUIT, 0, false);
 }
@@ -439,6 +443,12 @@ static void build_debug_entries(void) {
   char hdr[36];
 
   add_header("DEBUG CHEATS");
+  add_row("God Mode",
+          s_gc->debug_god_mode ? "ON (No hunger, fatigue or dmg)" : "OFF (Normal hunger & hurt)",
+          RPG_ACT_RESUME, DBG_TOGGLE_GOD, false);
+  add_row("Sentries (Kidnap)",
+          s_gc->debug_no_sentries ? "OFF (No Salaat/Nekom sentries)" : "ON (Normal sentry patrols)",
+          RPG_ACT_RESUME, DBG_TOGGLE_SENTRIES, false);
   add_row("No-Clip Walls",
           s_gc->debug_noclip ? "ON (Walk thru walls & locks)" : "OFF (Normal collision)",
           RPG_ACT_RESUME, DBG_TOGGLE_NOCLIP, false);
@@ -806,6 +816,17 @@ static void trigger_entry(int idx, bool is_drop) {
     if (cmd == DBG_CLOSE) {
       window_stack_pop(true);
       return;
+    } else if (cmd == DBG_TOGGLE_GOD) {
+      s_gc->debug_god_mode = !s_gc->debug_god_mode;
+      if (s_gc->debug_god_mode) {
+        s_gc->stats.stamina = s_gc->stats.stamina_max;
+        s_gc->stats.food = s_gc->stats.food_max;
+        s_gc->stats.rest = s_gc->stats.rest_max;
+        s_gc->stats.spirit = s_gc->stats.spirit_max;
+      }
+    } else if (cmd == DBG_TOGGLE_SENTRIES) {
+      s_gc->debug_no_sentries = !s_gc->debug_no_sentries;
+      world_refresh_ephemeral_npcs(s_gc);
     } else if (cmd == DBG_TOGGLE_NOCLIP) {
       s_gc->debug_noclip = !s_gc->debug_noclip;
     } else if (cmd == DBG_FULL_STATS) {

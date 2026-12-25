@@ -275,6 +275,8 @@ typedef struct {
   uint8_t ext_bitmap[64];
   uint16_t string_count;
   bool debug_noclip;         // Debug toggle: walk through walls, barriers & locked doors
+  bool debug_god_mode;       // Debug toggle: never hungry/tired & zero health/stamina loss when hurt
+  bool debug_no_sentries;    // Debug toggle: disable hostile Salaat/Nekom sentry kidnaps & attacks
   bool is_sample_quest;      // True when running full 1984 Sample Quest preview
   uint8_t console_page;
   uint8_t console_page_count;

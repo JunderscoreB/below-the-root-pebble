@@ -382,6 +382,7 @@ const SmoothRoomSlot *world_find_smooth_slot(const GameContext *gc, uint16_t roo
 // certain time periods (matching 1984 BTROOT behavior where patrols come and go over time).
 static bool should_spawn_room_npc(const GameContext *gc, uint16_t room_id, uint8_t lock_flag) {
   if ((lock_flag & 0xF0) != 0xE0) return true;
+  if (gc->debug_no_sentries) return false;
   if (gc->mode == MODE_DEMO || gc->mode == MODE_TITLE) return false;
   return ((((uint32_t)room_id + (uint32_t)(room_id >> 2) +
             (uint32_t)gc->stats.time_period + (uint32_t)gc->stats.current_day) & 1u) == 0u);
