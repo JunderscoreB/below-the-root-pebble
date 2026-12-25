@@ -444,7 +444,7 @@ static void build_debug_entries(void) {
 
   add_header("DEBUG CHEATS");
   add_row("God Mode",
-          s_gc->debug_god_mode ? "ON (No hunger, fatigue or dmg)" : "OFF (Normal hunger & hurt)",
+          s_gc->debug_god_mode ? "ON (Infinite stats, spirit & 0 dmg)" : "OFF (Normal hunger, spirit & hurt)",
           RPG_ACT_RESUME, DBG_TOGGLE_GOD, false);
   add_row("Sentries (Kidnap)",
           s_gc->debug_no_sentries ? "OFF (No Salaat/Nekom sentries)" : "ON (Normal sentry patrols)",

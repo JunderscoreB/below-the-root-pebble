@@ -838,12 +838,14 @@ static void speak_with_npc(bool pense_mode) {
       set_console("YOU LACK THE SPIRIT SKILL");
       return;
     }
-    if (s_gc->stats.spirit < 1) {
-      audio_play_sfx(SFX_ERROR);
-      set_console("YOU NEED MORE SPIRIT STRENGTH");
-      return;
+    if (!s_gc->debug_god_mode) {
+      if (s_gc->stats.spirit < 1) {
+        audio_play_sfx(SFX_ERROR);
+        set_console("YOU NEED MORE SPIRIT STRENGTH");
+        return;
+      }
+      s_gc->stats.spirit--;
     }
-    s_gc->stats.spirit--;
     uint8_t emo = trusted ? npc->kindar_pense[0] : npc->erdling_pense[0];
     uint8_t deep = (s_gc->stats.spirit_skills & SKILL_PENSE_MESSAGE)
                    ? (trusted ? npc->kindar_pense[1] : npc->erdling_pense[1])
@@ -1169,7 +1171,7 @@ static void start_kiniport_body(void) {
     set_console("YOU LACK THE SPIRIT SKILL");
     return;
   }
-  if (s_gc->stats.spirit < 10) {
+  if (!s_gc->debug_god_mode && s_gc->stats.spirit < 10) {
     audio_play_sfx(SFX_ERROR);
     set_console("YOU NEED MORE SPIRIT STRENGTH");
     return;
@@ -1188,7 +1190,7 @@ static void start_kiniport_body(void) {
 }
 
 static void kiniport_body_to_point(int16_t vx, int16_t vy) {
-  if (s_gc->stats.spirit < 10) {
+  if (!s_gc->debug_god_mode && s_gc->stats.spirit < 10) {
     audio_play_sfx(SFX_ERROR);
     s_gc->mode = MODE_PLAYING;
     set_console("YOU NEED MORE SPIRIT STRENGTH");
@@ -1270,7 +1272,9 @@ static void kiniport_body_to_point(int16_t vx, int16_t vy) {
     local_y = row * 8;
   }
 
-  s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 10);
+  if (!s_gc->debug_god_mode) {
+    s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 10);
+  }
   if (target_room != s_gc->room.room_id) {
     int16_t prev_cx = s_gc->cam_x;
     int16_t prev_cy = s_gc->cam_y;
@@ -1328,7 +1332,7 @@ static void cast_grunspreke(void) {
     set_console("YOU LACK THE SPIRIT SKILL");
     return;
   }
-  if (s_gc->stats.spirit < 2) {
+  if (!s_gc->debug_god_mode && s_gc->stats.spirit < 2) {
     audio_play_sfx(SFX_ERROR);
     set_console("YOU NEED MORE SPIRIT STRENGTH");
     return;
@@ -1353,7 +1357,9 @@ static void cast_grunspreke(void) {
   }
 
   s_gc->room.tilemap[row * ROOM_COLS + target_col] = 0xDF;
-  s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 2);
+  if (!s_gc->debug_god_mode) {
+    s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 2);
+  }
   p->px_x = (int16_t)(target_col * 8 + 4);
   p->auto_walk_dir = 0;
   p->is_running = false;
@@ -1369,7 +1375,7 @@ static void cast_kiniport(void) {
     set_console("YOU LACK THE SPIRIT SKILL");
     return;
   }
-  if (s_gc->stats.spirit < 5) {
+  if (!s_gc->debug_god_mode && s_gc->stats.spirit < 5) {
     audio_play_sfx(SFX_ERROR);
     set_console("YOU NEED MORE SPIRIT STRENGTH");
     return;
@@ -1393,7 +1399,9 @@ static void cast_kiniport(void) {
     return;
   }
   if (world_take_object(s_gc, (uint8_t)oid)) {
-    s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 5);
+    if (!s_gc->debug_god_mode) {
+      s_gc->stats.spirit = (uint8_t)(s_gc->stats.spirit - 5);
+    }
     if (s_gc->room.shop_paid) s_gc->room.shop_paid = false;
     char buf[112];
     snprintf(buf, sizeof(buf), "KINIPORT: You pull %s straight into your hands!",
@@ -1414,13 +1422,15 @@ static void cast_heal(void) {
     set_console("YOU LACK THE SPIRIT SKILL");
     return;
   }
-  if (s_gc->stats.spirit < 5) {
+  if (!s_gc->debug_god_mode && s_gc->stats.spirit < 5) {
     audio_play_sfx(SFX_ERROR);
     set_console("YOU NEED MORE SPIRIT STRENGTH");
     return;
   }
   RpgStats *st = &s_gc->stats;
-  st->spirit = (uint8_t)(st->spirit - 5);
+  if (!s_gc->debug_god_mode) {
+    st->spirit = (uint8_t)(st->spirit - 5);
+  }
   st->food = (uint8_t)((st->food + 2 > st->food_max) ? st->food_max : st->food + 2);
   st->rest = (uint8_t)((st->rest + 2 > st->rest_max) ? st->rest_max : st->rest + 2);
   st->stamina = st->stamina_max;
