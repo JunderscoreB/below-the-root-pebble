@@ -2358,10 +2358,6 @@ static void perform_up_action(void) {
     }
     return;
   }
-
-  if (p->motion == PSTATE_IDLE) {
-    start_player_jump(false);
-  }
 }
 
 static void perform_down_action(void) {

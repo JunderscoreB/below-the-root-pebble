@@ -249,9 +249,10 @@ static void render_viewport_fb(const GameContext *gc, GContext *ctx) {
     if (pframe >= QUESTER_FRAMES) pframe = 0;
     int16_t ply_sx = gc->player.px_x - cam_x - 12;
     int16_t ply_vy = gc->player.px_y - cam_y - 42;
-    // Keep player sprite consistent white even when Shuba is deployed
+    // Keep player sprite consistent white normally (and golden yellow in God Mode)
+    uint8_t ply_color = gc->debug_god_mode ? GColorYellowARGB8 : GColorWhiteARGB8;
     blit_sprite_24x42(fb, &gc->quester_sprites[pframe * SPRITE_SIZE], ply_sx, ply_vy,
-                      GColorWhiteARGB8, false);
+                      ply_color, false);
   }
 
   graphics_release_frame_buffer(ctx, fb);
