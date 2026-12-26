@@ -478,7 +478,7 @@ static void try_start_resting(void) {
   s_gc->player.sprite_frame = 23; // sleeping/curled up in nid
   vibes_short_pulse();
   if (s_gc->room.room_id == 0x0009) {
-    set_console("RESTING in Sky-Nid: You dream of clouds... Exit door to visit D'ol Neshom!");
+    set_console("RESTING in nid: You dream of clouds... Tap/BACK to wake.");
   } else {
     set_console("RESTING in nid: Recovering Rest, Spirit & Stamina. Tap/BACK to wake.");
   }
@@ -569,14 +569,11 @@ static void enter_room_ex(uint16_t room_id, bool is_interior, int px_x, int px_y
     return;
   }
 
-  // Special Raamo's Chamber (0x1D0) & underground entry (0x180) music
+  // Special Raamo's Chamber (0x1D0) & underground/dream entry music
   if (room_id == 0x1D0) {
-    set_console("RAAMO'S CHAMBER! Kiniport Body to the ledge & offer Shuba!");
     vibes_double_pulse();
     audio_play_song(SONG_MAIN_THEME);
-    return;
-  }
-  if (room_id == 0x0BE || room_id == 0x180) {
+  } else if (room_id == 0x0BE || room_id == 0x180) {
     audio_play_random_motif();
   }
   describe_current_room();
@@ -769,7 +766,7 @@ static bool try_enter_door(void) {
     vibes_short_pulse();
     audio_play_random_motif();
     enter_room(0x00BE, true, 0x12 * 8 + 4, (0x0E + 1) * 8, true);
-    set_console("A DREAM OF CLOUDS... Walk east to meet D'ol Neshom!");
+    set_console("A dream of clouds...");
     return true;
   }
   if (dream == 2 && s_gc->room.room_id == 0x00BE) {
@@ -783,7 +780,7 @@ static bool try_enter_door(void) {
     vibes_short_pulse();
     audio_play_sfx(SFX_DOOR);
     enter_room(0x0009, true, 0x18 * 8 + 4, (0x0D + 1) * 8, true);
-    set_console("You awaken back inside the Sky-Nid!");
+    set_console("You awaken back inside the nid.");
     return true;
   }
 
@@ -795,13 +792,13 @@ static bool try_enter_door(void) {
   // - 0xC1 (Room 0x020): bribed by offering a Token to Guard 0x35
   if (!s_gc->debug_noclip && s_gc->room.lock_flag == 0xC0 &&
       !s_gc->room.guard_pass && !(s_gc->stats.story_flags & STORY_FLAG_GUARD1_PERM)) {
-    set_console("THE DOOR IS LOCKED (Offer Wissenberries to the guard!)");
+    set_console("THE DOOR IS LOCKED");
     vibes_short_pulse();
     audio_play_sfx(SFX_ERROR);
     return true;
   }
   if (!s_gc->debug_noclip && s_gc->room.lock_flag == 0xC1 && !s_gc->room.guard_pass) {
-    set_console("THE DOOR IS LOCKED (Offer a Token to the guard!)");
+    set_console("THE DOOR IS LOCKED");
     vibes_short_pulse();
     audio_play_sfx(SFX_ERROR);
     return true;
@@ -972,7 +969,7 @@ static bool try_take_nearby(void) {
   if (itype == ITEM_FALLA_KEY && !(s_gc->stats.story_flags & STORY_FLAG_FALLA_PERM) && !s_gc->debug_noclip) {
     vibes_short_pulse();
     audio_play_sfx(SFX_ERROR);
-    set_console("IT WAS NOT OFFERED TO YOU (Visit D'ol Falla in Vine Palace!)");
+    set_console("IT WAS NOT OFFERED TO YOU");
     return true;
   }
   if (world_take_object(s_gc, (uint8_t)oid)) {
@@ -1572,10 +1569,11 @@ static void use_inventory_item(uint8_t inv_idx) {
           s_gc->room.tilemap[row * ROOM_COLS + c] = 0xE0;
         }
         world_remove_inventory_item(s_gc, inv_idx);
-        set_console("Vine Rope cast across gap! CRAWL across or you'll fall!");
+        set_console("Vine Rope cast across the gap.");
         vibes_short_pulse();
       } else {
-        set_console("Face a gap with a branch opposite to throw Vine Rope.");
+        audio_play_sfx(SFX_ERROR);
+        set_console("THE ROPE IS USELESS HERE.");
       }
       break;
     }
@@ -1594,7 +1592,7 @@ static void use_inventory_item(uint8_t inv_idx) {
         }
       } else {
         audio_play_sfx(SFX_ERROR);
-        set_console("Face brambles closely to cut through them.");
+        set_console("THE TRENCHER BEAK IS USELESS HERE.");
       }
       break;
     }
@@ -1659,7 +1657,8 @@ static void use_inventory_item(uint8_t inv_idx) {
         vibes_short_pulse();
         audio_play_random_motif();
       } else {
-        set_console("Hold a Token near an inhabitant to offer or trade.");
+        audio_play_sfx(SFX_ERROR);
+        set_console("OFFER TO WHOM?");
       }
       break;
     default: {
@@ -3182,7 +3181,7 @@ static void update_player(void) {
         vibes_short_pulse();
       } else if (!crouching) {
         apply_exertion(16);
-        trigger_hurt_bonk("Ouch! Brambles block the way! (Use Trencher Beak)", 34, 0);
+        trigger_hurt_bonk("Ouch! Brambles block the way!", 34, 0);
         return;
       } else {
         p->auto_walk_dir = 0;
@@ -3366,7 +3365,7 @@ static void update_player(void) {
               trigger_hurt_bonk("Oof! Hard landing—YOUR SHUBA HAS TORN!", 54, 0);
               vibes_long_pulse();
             } else {
-              trigger_hurt_bonk("Oof! Hard landing! Tap L/R while falling for Shuba.", 48, 0);
+              trigger_hurt_bonk("Oof! Hard landing!", 48, 0);
             }
           } else if (had_air_bonk) {
             apply_exertion(32);
@@ -3429,7 +3428,7 @@ static void update_player(void) {
         s_last_bell_col = bcol;
         vibes_short_pulse();
         audio_play_sfx(SFX_SPIRIT_BELL);
-        set_console("THE SPIRIT BELL RINGS! (A hidden doorway is right here!)");
+        set_console("THE SPIRIT BELL RINGS");
       }
     } else if (s_last_bell_room == s_gc->room.room_id && s_last_bell_col != bcol) {
       s_last_bell_col = -1;

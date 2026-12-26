@@ -261,19 +261,13 @@ static const char *item_action_hint(uint8_t item_type) {
   switch (item_type) {
     case ITEM_ROAST_LAPAN:
     case ITEM_PAN_BREAD:
-    case ITEM_FRUITS_NUTS: return "Tap: Eat | Hold: Drop";
-    case ITEM_WISSENBERRY: return "Tap: Offer/Eat (Dizzy!)";
-    case ITEM_ELIXER:      return "Tap: Drink (+5 Stam/F/R)";
-    case ITEM_HONEYLAMP:   return "Tap: Light (8 rooms)";
-    case ITEM_SPIRIT_LAMP: return "Shines forever below root";
+    case ITEM_FRUITS_NUTS:
+    case ITEM_WISSENBERRY: return "Tap: Eat | Hold: Drop";
+    case ITEM_ELIXER:      return "Tap: Drink | Hold: Drop";
+    case ITEM_HONEYLAMP:   return "Tap: Light | Hold: Drop";
+    case ITEM_SPIRIT_LAMP: return "Shines automatically | Hold: Drop";
     case ITEM_SHUBA:       return "Press SEL while falling";
-    case ITEM_VINE_ROPE:   return "Tap: Throw bridge (crawl!)";
-    case ITEM_TRENCHER:    return "Tap: Cut brambles ahead";
-    case ITEM_TEMPLE_KEY:  return "Tap: Unlock Temple gates";
-    case ITEM_FALLA_KEY:   return "Tap: Unlock Forgotten gates";
     case ITEM_TOKEN:       return "Tap: Offer | Hold: Drop";
-    case ITEM_SPIRIT_BELL: return "Rings near hidden doors";
-    case ITEM_WAND_BEFAL:  return "Tap: Cut brambles (unbreakable)";
     default:               return "Tap: Use | Hold: Drop";
   }
 }

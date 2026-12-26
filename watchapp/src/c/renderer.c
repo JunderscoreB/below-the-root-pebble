@@ -427,7 +427,7 @@ static void render_overlays(const GameContext *gc, GContext *ctx) {
 
     if (gc->room.is_dark) {
       graphics_context_set_text_color(ctx, GColorYellow);
-      graphics_draw_text(ctx, "PITCH DARK!\nHold SEL or Menu\nto light Honeylamp",
+      graphics_draw_text(ctx, "PITCH DARK!\nHold SEL or Menu\nto light a lamp",
                          fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                          GRect(24, VIEWPORT_Y + 34, VIEWPORT_W - 48, 64),
                          GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
