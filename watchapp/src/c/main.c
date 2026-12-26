@@ -95,6 +95,7 @@ static uint32_t now_ms(void) {
 #define CONSOLE_MAX_PAGES 4
 #define CONSOLE_PAGE_LEN  96
 static char s_console_pages[CONSOLE_MAX_PAGES][CONSOLE_PAGE_LEN];
+static bool s_console_scroll_active = false;
 
 static void set_console_ex(const char *msg, bool hide_time) {
   snprintf(s_gc->console_text, sizeof(s_gc->console_text), "%s", msg ? msg : "");
@@ -110,6 +111,7 @@ static void set_console_ex(const char *msg, bool hide_time) {
     snprintf(s_console_pages[0], sizeof(s_console_pages[0]), "%.95s", src);
     s_gc->console_page_count = 1;
     s_gc->console_page = 0;
+    s_console_scroll_active = false;
     // Show persistent bottom-center time of day whenever message fits on 1 line and isn't a dialog
     s_gc->console_hide_time = hide_time || (full_sz.h > 22);
     text_layer_set_text(s_console_layer, s_console_pages[0]);
@@ -171,6 +173,7 @@ static void set_console_ex(const char *msg, bool hide_time) {
   s_gc->console_page_count = pages;
   s_gc->console_page = 0;
   s_gc->console_hide_time = true;
+  s_console_scroll_active = (pages > 1);
   text_layer_set_text(s_console_layer, s_console_pages[0]);
 }
 
@@ -2315,6 +2318,12 @@ static void perform_up_action(void) {
     return;
   }
 
+  // Right after Speak/Pense (or any multi-page message before moving away), UP advances pages cleanly!
+  if (s_gc->console_page_count > 1 && s_console_scroll_active && p->motion != PSTATE_CLIMBING) {
+    advance_console_page();
+    return;
+  }
+
   // Crouching/crawling: if crouched still at a doorway, enter it; otherwise stand up & stop!
   if (p->motion == PSTATE_CROUCHING) {
     if (p->auto_walk_dir == 0 && find_door_at_player() >= 0) {
@@ -2366,6 +2375,12 @@ static void perform_up_action(void) {
       p->fall_accum_px = 0;
       p->bonked_in_air = false;
     }
+    return;
+  }
+
+  // Idle away from doors and vines -> UP also scrolls through multi-page console messages!
+  if (s_gc->console_page_count > 1 && p->motion != PSTATE_CLIMBING) {
+    advance_console_page();
     return;
   }
 }
@@ -2951,6 +2966,12 @@ static void update_player(void) {
   }
 
   if (s_gc->mode != MODE_PLAYING && s_gc->mode != MODE_DEMO) return;
+
+  // Walking/jumping/climbing away from a dialog clears UP-arrow page-lock so doors/vines work normally
+  if (p->auto_walk_dir != 0 || p->motion == PSTATE_CLIMBING ||
+      p->motion == PSTATE_JUMPING || p->motion == PSTATE_FALLING || p->motion == PSTATE_GLIDING) {
+    s_console_scroll_active = false;
+  }
 
   // Hurt / stunned animation after hard landing (BTROOT.EXE 0x10D0: frames 15 & 16 rubbing head!)
   if (p->motion == PSTATE_HURT) {
