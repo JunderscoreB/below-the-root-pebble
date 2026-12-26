@@ -2660,6 +2660,12 @@ static void try_horizontal_room_transition(int dir, int next_x_world) {
   uint16_t col = s_gc->room.room_id % WORLD_COLS;
   uint16_t next_col = (uint16_t)((col + WORLD_COLS + dir) % WORLD_COLS);
   uint16_t next_room = (uint16_t)(row * WORLD_COLS + next_col);
+  if (s_gc->room.is_interior && !world_can_scroll_to_room(s_gc, next_room)) {
+    s_gc->player.px_x = (dir < 0) ? 4 : (ROOM_PX_W - 4);
+    s_gc->player.auto_walk_dir = 0;
+    s_gc->player.is_running = false;
+    return;
+  }
   int new_x = next_x_world - dir * ROOM_PX_W;
   if (new_x < 0) new_x = 0;
   if (new_x >= ROOM_PX_W) new_x = ROOM_PX_W - 1;
@@ -2689,6 +2695,11 @@ static void try_vertical_room_transition(int dir) {
   }
   uint16_t col = s_gc->room.room_id % WORLD_COLS;
   uint16_t next_room = (uint16_t)(row * WORLD_COLS + col);
+  if (s_gc->room.is_interior && !world_can_scroll_to_room(s_gc, next_room)) {
+    s_gc->player.px_y = (dir < 0) ? 8 : (ROOM_PX_H - 4);
+    s_gc->player.vy = 0;
+    return;
+  }
   // Exact 20-row (160px) vertical stride matching every 40x20 screen
   int new_y = (int)s_gc->player.px_y - dir * ROOM_SCROLL_H;
   if (dir > 0) {

@@ -356,6 +356,61 @@ void world_invalidate_smooth_cache(GameContext *gc) {
   }
 }
 
+typedef enum {
+  COMPLEX_NONE = 0,
+  COMPLEX_UG_ENTRANCE,  // 0x000, 0x020 (col 0, rows 0..1)
+  COMPLEX_NID_0C,       // 0x00C, 0x00D (cols 12..13, row 0)
+  COMPLEX_HOUSE_11,     // 0x011, 0x012 (cols 17..18, row 0)
+  COMPLEX_SHOP_39,      // 0x039, 0x03A (cols 25..26, row 1)
+  COMPLEX_VINE_PALACE,  // 0x047..0x049 (cols 7..9, row 2)
+  COMPLEX_FORGOTTEN,    // 0x04A, 0x04B (cols 10..11, row 2)
+  COMPLEX_GRAND_HALL,   // 0x05B..0x05F (cols 27..31, row 2)
+  COMPLEX_TEMPLE,       // 0x073..0x075 (row 3) + 0x092..0x095 (row 4)
+  COMPLEX_CLOUD_DREAM,  // 0x0BE, 0x0BF (cols 30..31, row 5)
+  COMPLEX_RAAMO_CAVERN, // 0x1D0 (col 16, row 14) + 0x1EE..0x1F0 (cols 14..16, row 15)
+} InteriorComplexId;
+
+static InteriorComplexId get_interior_complex(uint16_t rid) {
+  switch (rid) {
+    case 0x000: case 0x020: return COMPLEX_UG_ENTRANCE;
+    case 0x00C: case 0x00D: return COMPLEX_NID_0C;
+    case 0x011: case 0x012: return COMPLEX_HOUSE_11;
+    case 0x039: case 0x03A: return COMPLEX_SHOP_39;
+    case 0x047: case 0x048: case 0x049: return COMPLEX_VINE_PALACE;
+    case 0x04A: case 0x04B: return COMPLEX_FORGOTTEN;
+    case 0x05B: case 0x05C: case 0x05D: case 0x05E: case 0x05F: return COMPLEX_GRAND_HALL;
+    case 0x073: case 0x074: case 0x075:
+    case 0x092: case 0x093: case 0x094: case 0x095: return COMPLEX_TEMPLE;
+    case 0x0BE: case 0x0BF: return COMPLEX_CLOUD_DREAM;
+    case 0x1D0: case 0x1EE: case 0x1EF: case 0x1F0: return COMPLEX_RAAMO_CAVERN;
+    default: return COMPLEX_NONE;
+  }
+}
+
+bool world_can_scroll_to_room(const GameContext *gc, uint16_t target_room) {
+  if (target_room >= ROOM_COUNT) return false;
+  uint16_t cur = gc->room.room_id;
+  if (cur == TITLE_ROOM_ID) {
+    return (target_room == TITLE_ROOM_ID || target_room == 0x09E);
+  }
+  if (cur == 0x09E || cur == 0x07E || cur == 0x07D) {
+    return (target_room == TITLE_ROOM_ID || target_room == 0x09E ||
+            target_room == 0x07E || target_room == 0x07D);
+  }
+  if (!gc->room.is_interior) {
+    return (target_room / WORLD_COLS) <= 11;
+  }
+  InteriorComplexId cid = get_interior_complex(cur);
+  if (cur >= 0x180 && cid == COMPLEX_NONE) {
+    if (world_exterior_room_exists(gc, cur)) {
+      return (target_room >= 0x180 && get_interior_complex(target_room) == COMPLEX_NONE);
+    }
+    return (target_room == cur);
+  }
+  if (cid == COMPLEX_NONE) return (target_room == cur);
+  return (get_interior_complex(target_room) == cid);
+}
+
 void world_get_scroll_bounds(const GameContext *gc, int *min_c, int *max_c,
                              int *min_r, int *max_r, bool *wrap_x) {
   uint16_t rid = gc->room.room_id;
@@ -382,29 +437,60 @@ void world_get_scroll_bounds(const GameContext *gc, int *min_c, int *max_c,
     lc = 0; rc = WORLD_COLS - 1;
     tr = 0; br = 11;
     wx = true;
-  } else if (rid >= 0x180) {
-    if (rid == 0x1EE || rid == 0x1EF || rid == 0x1F0 || rid == 0x1D0) {
-      // Raamo's hidden cavern complex (0x1EE..0x1F0 + 0x1D0)
-      lc = 14; rc = 16; tr = 14; br = 15; wx = false;
-    } else if (world_exterior_room_exists(gc, rid)) {
-      // Main Below the Root underground caverns (rows 12..15)
-      lc = 0; rc = WORLD_COLS - 1;
-      tr = 12; br = 15;
-      wx = true;
-    }
-    // Isolated underground sanctums (e.g. Vatar 0x1EC) stay clamped to single room
   } else {
-    // Known multi-room interior complexes
-    if (rid == 0x000 || rid == 0x020) {
-      lc = 0; rc = 0; tr = 0; br = 1;           // Underground entrance stairs
-    } else if (rid == 0x047 || rid == 0x048) {
-      lc = 7; rc = 8; tr = 2; br = 2;           // Vine Palace
-    } else if (rid == 0x04A || rid == 0x04B) {
-      lc = 10; rc = 11; tr = 2; br = 2;         // Chamber of the Forgotten
-    } else if (rid == 0x074 || rid == 0x094 || rid == 0x095) {
-      lc = 20; rc = 21; tr = 3; br = 4;         // The Temple
-    } else if (rid == 0x0BE || rid == 0x0BF) {
-      lc = 30; rc = 31; tr = 5; br = 5;         // D'ol Neshom's Cloud Dream
+    InteriorComplexId cid = get_interior_complex(rid);
+    switch (cid) {
+      case COMPLEX_UG_ENTRANCE:
+        lc = 0; rc = 0; tr = 0; br = 1;
+        break;
+      case COMPLEX_NID_0C:
+        lc = 12; rc = 13; tr = 0; br = 0;
+        break;
+      case COMPLEX_HOUSE_11:
+        lc = 17; rc = 18; tr = 0; br = 0;
+        break;
+      case COMPLEX_SHOP_39:
+        lc = 25; rc = 26; tr = 1; br = 1;
+        break;
+      case COMPLEX_VINE_PALACE:
+        lc = 7; rc = 9; tr = 2; br = 2;
+        break;
+      case COMPLEX_FORGOTTEN:
+        lc = 10; rc = 11; tr = 2; br = 2;
+        break;
+      case COMPLEX_GRAND_HALL:
+        lc = 27; rc = 31; tr = 2; br = 2;
+        break;
+      case COMPLEX_TEMPLE:
+        // 7-room L-shaped Temple: top 115..117 (cols 19..21, row 3), bottom 146..149 (cols 18..21, row 4)
+        if (rid == 0x092) {
+          lc = 18; rc = 21; tr = 4; br = 4;
+        } else if (cur_r == 3) {
+          lc = 19; rc = 21; tr = 3; br = 4;
+        } else {
+          lc = 18; rc = 21; tr = 3; br = 4;
+        }
+        break;
+      case COMPLEX_CLOUD_DREAM:
+        lc = 30; rc = 31; tr = 5; br = 5;
+        break;
+      case COMPLEX_RAAMO_CAVERN:
+        if (rid == 0x1D0) {
+          lc = 16; rc = 16; tr = 14; br = 15;
+        } else if (rid == 0x1F0) {
+          lc = 14; rc = 16; tr = 14; br = 15;
+        } else {
+          lc = 14; rc = 16; tr = 15; br = 15;
+        }
+        break;
+      default:
+        if (rid >= 0x180 && world_exterior_room_exists(gc, rid)) {
+          // Main Below the Root underground caverns (rows 12..15)
+          lc = 0; rc = WORLD_COLS - 1;
+          tr = 12; br = 15;
+          wx = true;
+        }
+        break;
     }
   }
 
@@ -554,6 +640,11 @@ static void load_smooth_slot(GameContext *gc, uint16_t room_id, uint16_t keep_id
   slot->room_id = room_id;
   slot->valid = true;
   slot->is_dark = (room_id >= 0x180) && (!gc->stats.has_spirit_lamp && gc->stats.lamp_fuel == 0);
+
+  if (!world_can_scroll_to_room(gc, room_id)) {
+    // Outside active building/L-shape boundary (e.g. empty sky beside Temple dome) -> keep clean black!
+    return;
+  }
 
   bool is_credit_room = (room_id == TITLE_ROOM_ID || room_id == 0x09E ||
                          room_id == 0x07E || room_id == 0x07D);

@@ -78,6 +78,7 @@ int16_t world_find_visible_object(const GameContext *gc);
 // Smooth scrolling room bounds & 2x2 neighbor cache
 void world_get_scroll_bounds(const GameContext *gc, int *min_c, int *max_c,
                              int *min_r, int *max_r, bool *wrap_x);
+bool world_can_scroll_to_room(const GameContext *gc, uint16_t target_room);
 void world_sync_smooth_cache(GameContext *gc);
 void world_cache_current_room(GameContext *gc);
 void world_refresh_hostile_on_save(GameContext *gc);
